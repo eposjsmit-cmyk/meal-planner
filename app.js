@@ -1,0 +1,681 @@
+// The screens. Each one is drawn from the saved plan; every tap is handled in `acts` below.
+import * as store from './store.js';
+import * as L from './logic.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const app = $('#app'), sheet = $('#sheet'), sheetBody = $('#sheet-body'), toastEl = $('#toast');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+let data = null, byKey = new Map(), checker = null;
+let docs = store.all();
+const today = () => L.todayIso();
+const people = () => docs['p/people'] ?? L.PEOPLE;
+const levelName = (l) => data.levels[l].n;
+
+// ---------------------------------------------------------------- pictures
+const svg = (d, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  week: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+  book: svg('<path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v13H7.5A2.5 2.5 0 0 1 5 17.500zM5 17.500A2.500 2.500 0 0 1 7.500 15H19M9 8.500h6"/>'),
+  bag: svg('<path d="M4.500 9h15l-1.400 9.200a2 2 0 0 1-2 1.800H7.900a2 2 0 0 1-2-1.800zM8 9l3-5.500M16 9l-3-5.500"/>'),
+  rules: svg('<path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/>'),
+  left: svg('<path d="M14.500 5.500 8 12l6.500 6.500"/>'),
+  right: svg('<path d="M9.500 5.500 16 12l-6.500 6.500"/>'),
+  down: svg('<path d="m6 9.500 6 6 6-6"/>'),
+  again: svg('<path d="M3.500 7.500h3.200c4.300 0 6.300 9 10.600 9h3.200M3.500 16.500h3.200c1.500 0 2.700-1.100 3.700-2.600M13.600 10.100c1-1.500 2.200-2.600 3.700-2.600h3.200M18 4.500l3 3-3 3M18 13.500l3 3-3 3"/>'),
+  heart: svg('<path d="M12 20S4 15.200 4 9.300A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 8 2.100C20 15.200 12 20 12 20z"/>'),
+  close: svg('<path d="m6 6 12 12M18 6 6 18"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  minus: svg('<path d="M5 12h14"/>'),
+  check: svg('<path d="m5 12.500 4.500 4.500L19 7.500"/>'),
+  search: svg('<circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/>'),
+  out: svg('<path d="M7 3.500v6a2 2 0 0 0 4 0v-6M9 11.500v9M16.500 20.500v-7M16.500 13.500c-2 0-2.500-2-2.500-4.500s1-5.500 2.500-5.500z"/>'),
+  swap: svg('<path d="M4 8.500h14M14.500 5l3.500 3.500-3.500 3.500M20 15.500H6M9.500 12 6 15.500 9.500 19"/>', 'swapmark'),
+  link: svg('<path d="M14 5h5v5M19 5l-8 8M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/>'),
+};
+const FOOD = {
+  Chicken: ['chicken', '<path d="M14.800 4c3.400-.9 6.300 2 5.300 5.500-.9 3.300-4.300 5.100-7.700 5.300l-2.600 2.600a2.050 2.050 0 1 1-2.700 2 2.050 2.050 0 1 1-1.500-2.800l3-3C8.700 9.900 10.900 5 14.800 4z"/>'],
+  Beef: ['beef', '<path d="M5.500 6.300C9 3 16 3.200 19 7c2.700 3.500 1.200 8.300-2.500 9.300-3 .8-4.200 0-6.200 2-1.900 1.900-5.300 1.500-6.300-1.500C2.900 13.500 3 8.700 5.500 6.300z"/><circle cx="9" cy="10" r="2"/>'],
+  Seafood: ['fish', '<path d="M2.800 12c3-5 9.200-6.200 13.200-1.900l4.500-3.300v10.400L16 13.900C12 18.200 5.800 17 2.800 12z"/><path d="M7.600 11.200v.1"/>'],
+  Eggs: ['eggs', '<path d="M12 3.200c3.600 0 6.700 5.700 6.700 10.200a6.700 6.700 0 0 1-13.400 0c0-4.500 3.100-10.200 6.700-10.200z"/>'],
+  'Meat-free': ['green', '<path d="M5 19.500C3.500 10.500 8.500 4 20 4c.500 11.500-6 16.500-15 15.500zM5 19.500 13.500 11"/>'],
+  Ostrich: ['ostrich', '<path d="M5.500 6.300C9 3 16 3.200 19 7c2.700 3.500 1.200 8.300-2.500 9.300-3 .8-4.200 0-6.200 2-1.900 1.900-5.300 1.500-6.300-1.500C2.900 13.500 3 8.700 5.500 6.300z"/><circle cx="9" cy="10" r="2"/>'],
+  'Bacon or ham': ['bacon', '<path d="M3.500 8.500c3-3.500 5.500 2 8.500 0s5.500-2.500 8.500 0M3.500 15.500c3-3.500 5.500 2 8.500 0s5.500-2.500 8.500 0"/>'],
+};
+const foodClass = (r) => FOOD[r.p]?.[0] || 'beef';
+const tile = (r) => `<span class="tile ${foodClass(r)}">${svg(FOOD[r.p]?.[1] || FOOD.Beef[1])}</span>`;
+const logo = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle class="plate" cx="32" cy="32" r="13"/>${Array.from({ length: 7 }, (_, n) => {
+  const a = (n / 7) * 2 * Math.PI - Math.PI / 2;
+  return `<circle class="d${n}" cx="${(32 + 23 * Math.cos(a)).toFixed(1)}" cy="${(32 + 23 * Math.sin(a)).toFixed(1)}" r="4.2"/>`;
+}).join('')}</svg>`;
+
+// ---------------------------------------------------------------- where we are
+const TABS = [['week', 'Week', I.week], ['recipes', 'Recipes', I.book], ['shopping', 'Shopping', I.bag], ['rules', 'Exodus', I.rules]];
+const view = { tab: 'week', monday: L.mondayOf(today()) };
+const find = { q: '', type: 'Main', protein: '', fav: false, fits: true, more: 60, for: null };
+let stack = []; // open sheets, newest last
+
+function go(change, push = true) {
+  Object.assign(view, change);
+  const st = { ...view, depth: 0 };
+  const url = view.tab === 'week' ? '#week' : `#${view.tab}`;
+  if (push) history.pushState(st, '', url); else history.replaceState(st, '', url);
+  draw();
+  if (change.tab) scrollTo(0, 0);
+}
+addEventListener('popstate', (e) => {
+  const st = e.state || { tab: TABS.some(([t]) => `#${t}` === location.hash) ? location.hash.slice(1) : 'week', monday: view.monday, depth: 0 };
+  stack.length = Math.min(stack.length, st.depth || 0);
+  const moved = st.tab !== view.tab;
+  view.tab = st.tab; view.monday = st.monday;
+  if (!stack.length) find.for = null;
+  if (data) { draw(); drawSheet(); if (moved) scrollTo(0, 0); }
+});
+function open(render, cls = '') {
+  stack.push({ render, cls });
+  history.pushState({ ...view, depth: stack.length }, '', location.hash);
+  drawSheet(true);
+}
+const back = () => stack.length && history.back();
+const closeAll = () => stack.length && history.go(-stack.length);
+sheet.addEventListener('cancel', (e) => { e.preventDefault(); back(); });
+sheet.addEventListener('close', () => closeAll());
+sheet.addEventListener('click', (e) => { if (e.target === sheet) closeAll(); });
+
+// Redraws without losing what someone is typing or where they've scrolled.
+function put(el, html) {
+  const a = document.activeElement;
+  const keep = a && el.contains(a) && a.id ? { id: a.id, value: a.value, s: a.selectionStart, e: a.selectionEnd, text: /^(search|text|password)$/.test(a.type) } : null;
+  const focusKey = !keep && a && el.contains(a) ? a.dataset?.key : null;
+  el.innerHTML = html;
+  if (keep) {
+    const n = document.getElementById(keep.id);
+    if (n) { n.focus({ preventScroll: true }); if (keep.text) { n.value = keep.value; n.setSelectionRange(keep.s, keep.e); } }
+  } else if (focusKey) el.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+function drawSheet(fresh = false) {
+  const top = stack[stack.length - 1];
+  if (!top) { if (sheet.open) sheet.close(); sheetBody.innerHTML = ''; document.documentElement.classList.remove('locked'); return; }
+  const y = top.y ?? 0;
+  sheet.className = top.cls;
+  put(sheetBody, top.render());
+  if (!sheet.open) sheet.showModal();
+  document.documentElement.classList.add('locked');
+  sheetBody.scrollTop = fresh ? 0 : y;
+  if (fresh) ($('[autofocus]', sheetBody) || $('h2', sheetBody))?.focus({ preventScroll: true });
+}
+sheetBody.addEventListener('scroll', () => { const t = stack[stack.length - 1]; if (t) t.y = sheetBody.scrollTop; }, { passive: true });
+
+let toastTimer;
+let undoWith = null;
+function toast(text, undo) {
+  undoWith = undo && Object.keys(undo).length ? undo : null;
+  const html = `<div class="toast"><span>${esc(text)}</span>${undoWith ? '<button data-act="undo">Undo</button>' : ''}</div>`;
+  toastEl.innerHTML = html;
+  if (stack.length) sheet.append(toastEl); else document.body.append(toastEl); // stay on top of an open sheet
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.innerHTML = ''; }, undoWith ? 7000 : 3500);
+}
+
+// ---------------------------------------------------------------- shared bits
+const syncText = { saved: 'Saved', saving: 'Saving…', offline: 'Offline. Will save later' };
+const nav = () => `<nav class="tabs" aria-label="Main">${TABS.map(([t, name, icon]) =>
+  `<button data-act="tab" data-tab="${t}" data-key="tab-${t}" ${view.tab === t ? 'aria-current="page"' : ''}>${icon}<span>${t === 'rules' ? esc(data.plan) : name}</span></button>`).join('')}</nav>`;
+
+function weekBar() {
+  const now = L.mondayOf(today());
+  const off = L.daysBetween(now, view.monday) / 7;
+  const when = off === 0 ? 'This week' : off === 1 ? 'Next week' : off === -1 ? 'Last week' : view.monday.slice(0, 4);
+  return `<div class="weekbar">
+    <button class="round" data-act="shift" data-by="-7" data-key="prev" aria-label="Week before">${I.left}</button>
+    <button class="which" data-act="calendar" data-key="which"><small>${when}</small><b>${L.weekLabel(view.monday)}${I.down}</b></button>
+    <button class="round" data-act="shift" data-by="7" data-key="next" aria-label="Week after">${I.right}</button>
+  </div>`;
+}
+const band = (inner) => `<header class="band"><div class="wrap"><div class="top"><span class="brand">${logo}Our Dinners</span><span class="sync ${store.status()}" id="sync">${syncText[store.status()]}</span>${nav()}</div>${inner}</div></header>`;
+
+function fitText(c, level) {
+  if (!level) return '';
+  if (c.fit === 'no') return `doesn't fit ${levelName(level)}`;
+  return c.swaps ? plural(c.swaps, 'swap') : 'no swaps';
+}
+const meta = (parts) => parts.filter(Boolean).join(' · ');
+const mainOf = (d) => byKey.get(d?.i?.[0]?.k);
+
+function stepper(label, value, act, extra = '') {
+  return `<div class="stepper"><span>${label}</span><div>
+    <button class="round soft" data-act="${act}" data-by="-1" data-key="${act}-less" ${extra} aria-label="Fewer people" ${value <= 1 ? 'disabled' : ''}>${I.minus}</button>
+    <output>${value}</output>
+    <button class="round soft" data-act="${act}" data-by="1" data-key="${act}-more" ${extra} aria-label="More people" ${value >= 20 ? 'disabled' : ''}>${I.plus}</button></div></div>`;
+}
+
+// The four choices: Off, Light, Medium, Strict
+function levelCards(current, act) {
+  const mains = data.recipes.filter((r) => r.t === 'Main');
+  return `<div class="levels" role="radiogroup" aria-label="How strict">${data.levels.map((l, i) => {
+    const fit = mains.map((r) => checker(r, docs, i)).filter((c) => c.fit !== 'no');
+    const each = fit.reduce((s, c) => s + c.swaps, 0) / (fit.length || 1);
+    return `<button role="radio" aria-checked="${current === i}" class="level" data-act="${act}" data-level="${i}" data-key="${act}-${i}">
+      <span class="meter m${i}" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span><b>${esc(l.n)}</b><small>${esc(l.d)}</small><em>${fit.length} dinners${i ? `, ${each < 0.75 ? 'most with no swaps' : `about ${plural(Math.round(each), 'swap')} each`}` : ''}</em></span></button>`;
+  }).join('')}</div>`;
+}
+
+// ---------------------------------------------------------------- Week
+function nightRow(date) {
+  const d = docs[`d/${date}`], mode = L.nightMode(docs, date), level = L.levelFor(docs, date);
+  const past = date < today(), tonight = date === today();
+  const day = L.DAYS[L.weekday(date)];
+  const when = `<span class="when"><b>${tonight ? 'Tonight' : day.slice(0, 3)}</b><i>${L.dayNum(date)}</i></span>`;
+  const r = mainOf(d);
+  let what, side = '';
+  if (r) {
+    const c = checker(r, docs, level, d.i[0]);
+    const extra = d.i.slice(1).map((x) => byKey.get(x.k)?.n).filter(Boolean);
+    const n = d.n ?? people();
+    const bits = [r.c && `${Math.round(r.c)} kcal`, d.i[0].w && level ? 'as written' : c.fit === 'no' ? '' : level && c.swaps ? plural(c.swaps, 'swap') : '', mode === 'free' && L.weekLevel(docs, L.mondayOf(date)) ? 'night off' : '', n !== people() && `for ${n}`];
+    what = `${tile(r)}<span class="what"><b>${esc(r.n)}</b><small>${esc(meta(bits))}</small>${extra.length ? `<small class="with">with ${esc(extra.join(', '))}</small>` : ''}${c.fit === 'no' ? `<small class="warn">Doesn't fit ${esc(levelName(level))}</small>` : ''}</span>`;
+  } else if (d?.s || mode === 'off') {
+    const label = d?.s === 'out' ? 'Eating out' : d?.s === 'left' ? 'Leftovers' : 'Not cooking';
+    what = `<span class="tile plain">${d?.s === 'left' ? I.again : I.out}</span><span class="what quiet"><b>${label}</b></span>`;
+  } else {
+    what = `<span class="tile empty">${past ? '' : I.plus}</span><span class="what quiet"><b>${past ? 'Nothing planned' : 'Choose a dinner'}</b>${mode === 'free' && L.weekLevel(docs, L.mondayOf(date)) ? '<small>night off, anything goes</small>' : ''}</span>`;
+  }
+  if (!past && !d?.s && !(mode === 'off' && !r)) {
+    side = `<button class="round soft" data-act="shuffle" data-date="${date}" data-key="sh-${date}" aria-label="${r ? 'Pick something else' : 'Pick something'} for ${day}" title="${r ? 'Something else' : 'Pick for me'}">${I.again}</button>`;
+  }
+  return `<li class="night ${tonight ? 'tonight' : ''} ${past ? 'past' : ''}"><button class="row" data-act="night" data-date="${date}" data-key="n-${date}" aria-label="${esc(`${L.longDate(date)}: ${r ? r.n : 'open'}`)}">${when}${what}</button>${side}</li>`;
+}
+
+function weekScreen() {
+  const dates = L.weekOf(view.monday), ahead = dates.filter((d) => d >= today());
+  const empty = ahead.filter((d) => L.isEmpty(docs, d));
+  const planned = dates.filter((d) => mainOf(docs[`d/${d}`]));
+  const level = L.weekLevel(docs, view.monday), own = docs[`w/${view.monday}`]?.l != null && level !== L.levelNow(docs);
+  const wrong = ahead.filter((d) => { const it = docs[`d/${d}`]?.i?.[0], r = byKey.get(it?.k); return r && checker(r, docs, L.levelFor(docs, d), it).fit === 'no'; });
+  const main = `
+    ${wrong.length ? `<div class="notice"><span>${plural(wrong.length, 'dinner')} this week ${wrong.length === 1 ? "doesn't" : "don't"} fit ${esc(levelName(level))}.</span><button class="btn small" data-act="replace">Replace ${wrong.length === 1 ? 'it' : 'them'}</button></div>` : ''}
+    <ol class="nights">${(view.monday === L.mondayOf(today()) ? dates.filter((d) => d >= today() || docs[`d/${d}`]) : dates).map(nightRow).join('')}</ol>
+    <div class="actions">
+      ${empty.length ? `<button class="btn main" data-act="fill">${I.again}${empty.length === ahead.length && ahead.length === 7 ? 'Fill the week for us' : empty.length === 1 ? 'Fill the empty night' : `Fill ${empty.length} empty nights`}</button>` : ''}
+      ${planned.length ? `<button class="btn ${empty.length ? '' : 'main'} narrow-only" data-act="tab" data-tab="shopping">${I.bag}Shopping list</button>` : ''}
+      <button class="btn" data-act="calendar">${I.week}Plan further ahead</button>
+      ${ahead.some((d) => docs[`d/${d}`]) ? '<button class="btn quiet" data-act="clear">Clear this week</button>' : ''}
+    </div>`;
+  return `${band(`${weekBar()}<button class="strict" data-act="strict" data-key="strict"><span class="meter m${level}" aria-hidden="true"><i></i><i></i><i></i></span>${esc(data.plan)}: ${esc(levelName(level))}${own ? ', just this week' : ''}${I.down}</button>`)}
+    <main class="wrap two"><section aria-label="Dinners">${main}</section><aside class="wide-only card" aria-label="Shopping list">${planned.length ? shoppingBody() : '<h2>Shopping</h2><p class="soft-text">Pick some dinners and the list writes itself.</p>'}</aside></main>`;
+}
+
+// ---------------------------------------------------------------- a recipe, with today's rules
+// Every line can be tapped for alternatives. `at` says which planned dish it belongs to.
+function lineHtml(l, i, scale, n, at) {
+  const { x, by } = l;
+  const amt = x.a ? L.amount(x.a * scale, x.u) : '';
+  const name = esc(x.n);
+  let kind = '', left = amt, text = `${name}${l.small ? `<small>go easy: ${esc(l.small)}</small>` : ''}`;
+  if (l.do === 'swap') {
+    kind = 'swap';
+    left = by.we ? amt : by.wg ? L.amount(by.wg * n, 'g') : '';
+    text = `<b>${esc(by.w)}</b><small>instead of <s>${amt ? amt + ' ' : ''}${name}</s>${l.off ? `, not on ${esc(levelName(at.level))}` : ''}</small>`;
+  } else if (l.do === 'drop') { kind = 'drop'; left = ''; text = `<s>${name}</s><small>leave it out</small>`; }
+  else if (l.do === 'bad') { kind = 'bad'; text = `${name}<small>not on the plan</small>`; }
+  return `<li class="${kind}"><button data-act="ingredient" data-k="${at.k}" data-x="${i}" data-date="${at.date || ''}" data-i="${at.i ?? ''}" data-key="ing-${at.i ?? ''}-${i}"><span class="amt">${left}</span><span>${text}</span>${I.swap}</button></li>`;
+}
+function recipeBody(r, level, n, dish, at = {}) {
+  const c = checker(r, docs, level, dish);
+  const [p, carbs, fat, fibre] = r.m;
+  const facts = [[r.c, 'kcal'], [p, 'g protein'], [carbs, 'g carbs'], [fat, 'g fat'], [fibre, 'g fibre']].filter(([v]) => v != null);
+  let section = '';
+  const lines = c.lines.map((l, i) => {
+    const head = (l.x.h || '') !== section ? ((section = l.x.h || ''), section ? `</ul><h3>${esc(cap(section.toLowerCase()))}</h3><ul class="lines">` : '') : '';
+    return head + lineHtml(l, i, n / (r.s || 1), n, { ...at, k: r.k, level });
+  }).join('');
+  return `<dl class="facts">${facts.map(([v, k]) => `<div><dt>${k}</dt><dd>${Math.round(v)}</dd></div>`).join('')}</dl>
+    <p class="soft-text">Per person${c.swaps ? ', before any swaps' : ''}.</p>
+    ${c.fit === 'no' ? `<div class="notice"><span>Doesn't fit ${esc(levelName(level))}: ${esc(c.why.join(', '))}.</span></div>` : ''}
+    <p class="soft-text tip">Tap an ingredient to use something else.</p>
+    <ul class="lines">${lines}</ul>
+    <a class="btn wide" href="${esc(data.link + r.id)}" target="_blank" rel="noopener">${I.link}How to cook it, in Kitchen Coach</a>`;
+}
+const markButtons = (r) => {
+  const m = docs[`m/${r.k}`];
+  return `<button class="chip ${m === 1 ? 'on' : ''}" data-act="fav" data-k="${r.k}" data-key="fav" aria-pressed="${m === 1}">${I.heart}Favourite</button>
+    <button class="chip ${m === -1 ? 'on' : ''}" data-act="hide" data-k="${r.k}" data-key="hide" aria-pressed="${m === -1}">Don't suggest</button>`;
+};
+const sheetHead = (title, small = '') => `<div class="sheet-head"><div>${small ? `<small>${small}</small>` : ''}<h2 tabindex="-1">${esc(title)}</h2></div><button class="round soft" data-act="back" aria-label="Close">${I.close}</button></div>`;
+
+function nightSheet(date) {
+  const d = docs[`d/${date}`], r = mainOf(d), level = L.levelFor(docs, date), n = d?.n ?? people();
+  if (!r) {
+    const what = d?.s === 'out' ? 'Eating out' : d?.s === 'left' ? 'Leftovers' : L.nightMode(docs, date) === 'off' ? 'Not cooking' : 'Nothing planned yet';
+    return `${sheetHead(what, L.longDate(date))}<div class="stackv">
+      <button class="btn main wide" data-act="choose" data-date="${date}">${I.search}Choose a dinner</button>
+      <button class="btn wide" data-act="shuffle" data-date="${date}">${I.again}Pick for us</button>
+      ${d?.s !== 'left' ? `<button class="btn wide" data-act="status" data-date="${date}" data-s="left">Leftovers</button>` : ''}
+      ${d?.s !== 'out' ? `<button class="btn wide" data-act="status" data-date="${date}" data-s="out">Eating out</button>` : ''}
+      ${d ? `<button class="btn quiet wide" data-act="remove" data-date="${date}">Leave it open</button>` : ''}</div>`;
+  }
+  const w = !!d.i[0].w, needs = checker(r, docs, level).fit !== 'yes';
+  const extras = d.i.slice(1).map((it, i) => [byKey.get(it.k), i + 1]).filter(([x]) => x);
+  return `${sheetHead(r.n, L.longDate(date))}
+    <div class="btnrow">
+      <button class="btn main" data-act="choose" data-date="${date}">Choose another</button>
+      <button class="btn" data-act="shuffle" data-date="${date}" data-key="again">${I.again}Surprise us</button>
+      <button class="btn" data-act="move" data-date="${date}">Move</button>
+      <button class="btn quiet" data-act="remove" data-date="${date}">Remove</button>
+    </div>
+    <div class="card flat">${stepper('Cooking for', n, 'night-people', `data-date="${date}"`)}
+      ${needs || w ? `<label class="switch"><span>Cook it as written, no swaps</span><input type="checkbox" role="switch" id="aswritten" data-act="aswritten" data-date="${date}" ${w ? 'checked' : ''}><i></i></label>` : ''}</div>
+    ${recipeBody(r, level, n, d.i[0], { date, i: 0 })}
+    ${extras.map(([x, i]) => `<section class="extra"><div class="sheet-head"><h3>${esc(x.n)}</h3><button class="round soft" data-act="drop-extra" data-date="${date}" data-i="${i}" aria-label="Remove ${esc(x.n)}">${I.close}</button></div>${recipeBody(x, level, n, d.i[i], { date, i })}</section>`).join('')}
+    <div class="btnrow">${markButtons(r)}<button class="chip" data-act="extra" data-date="${date}">${I.plus}Side or dessert</button></div>
+    <div class="btnrow"><button class="btn quiet" data-act="status" data-date="${date}" data-s="left">Leftovers instead</button><button class="btn quiet" data-act="status" data-date="${date}" data-s="out">Eating out instead</button></div>`;
+}
+
+// ---------------------------------------------------------------- something else instead of an ingredient
+let every = false; // the choice counts for every dinner, not just this one
+function ingredientSheet({ k, x: xi, date, i }) {
+  const r = byKey.get(k), x = r.i[Number(xi)], d = date ? docs[`d/${date}`] : null, dish = d?.i?.[Number(i)];
+  const level = date ? L.levelFor(docs, date) : findLevel(), n = d?.n ?? people();
+  const id = L.slug(x.s), always = docs[`a/${id}`]?.n, all = every || !dish;
+  const mine = all ? always : dish.a?.[id] ?? (dish.w ? undefined : always);
+  const line = checker(r, docs, level, dish).lines[Number(xi)];
+  const scale = n / (r.s || 1);
+  const now = mine ?? (all ? undefined : line.do === 'swap' ? line.by.w : line.do === 'drop' ? '' : '=');
+  const row = (v, name, amt, note, cls = '') => `<li><button role="radio" aria-checked="${now === v}" class="${cls}" data-act="instead" data-v="${esc(v)}" data-key="alt-${esc(v)}"><span class="box">${I.check}</span><span class="what"><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</span><span class="amt">${amt}</span></button></li>`;
+  const original = x.a ? L.amount(x.a * scale, x.u) : '';
+  const alts = L.alternatives(data, docs, level, x);
+  const custom = now && now !== '=' && !alts.some((a) => a.n === now) ? row(now, now, '', 'your own choice') : '';
+  const alt = (a) => row(a.n, a.n, a.amt === '=' ? original : a.amt ? `about ${L.amount(a.amt * n, 'g')}` : '', a.off ? `not on ${levelName(level)}` : a.small ? `go easy: ${a.small}` : '', a.off ? 'offplan' : '');
+  return `${sheetHead(`Instead of ${x.s.charAt(0).toLowerCase() + x.s.slice(1)}`, esc(date ? `${r.n}, ${L.longDate(date)}` : r.n))}
+    ${dish ? `<div class="seg full" role="radiogroup" aria-label="For when">${[['', 'Just this dinner'], ['1', 'In every dinner']].map(([v, t]) => `<button role="radio" aria-checked="${!!v === every}" data-act="every" data-v="${v}" data-key="every-${v}">${t}</button>`).join('')}</div>` : `<p class="soft-text">Counts for every dinner with ${esc(x.s.toLowerCase())}.</p>`}
+    <ul class="alts" role="radiogroup" aria-label="What to use" data-k="${k}" data-x="${xi}" data-date="${date || ''}" data-i="${i}">
+      ${custom}${alts.map(alt).join('')}
+      ${row('=', `Keep ${x.s.charAt(0).toLowerCase() + x.s.slice(1)}`, original, 'as in the recipe')}
+      ${row('', 'Leave it out', '', '')}
+    </ul>
+    <form class="own" data-submit="instead"><input id="other" type="text" maxlength="60" placeholder="Something else we have" aria-label="Something else" autocomplete="off"><button class="round" aria-label="Use this">${I.check}</button></form>
+    ${mine != null ? '<button class="btn quiet wide" data-act="instead-reset">Back to the usual</button>' : ''}`;
+}
+// v: a name, '' to leave out, '=' to keep, or null to forget the choice
+function useInstead(v) {
+  const { k, x: xi, date, i } = $('.alts', sheetBody).dataset, x = byKey.get(k).i[Number(xi)], id = L.slug(x.s), change = {};
+  const d = date ? docs[`d/${date}`] : null, dish = d?.i?.[Number(i)];
+  const withA = (a) => ({ ...d, i: d.i.map((it, n) => { if (n !== Number(i)) return it; const { a: _, ...rest } = it; return Object.keys(a).length ? { ...rest, a } : rest; }) });
+  const { [id]: _, ...rest } = dish?.a || {};
+  if (dish && !every) change[`d/${date}`] = withA(v === null ? rest : { ...rest, [id]: v });
+  else {
+    change[`a/${id}`] = v === null ? null : { s: x.s, n: v };
+    if (dish?.a) change[`d/${date}`] = withA(rest);
+  }
+  const before = store.save(change);
+  back();
+  setTimeout(() => toast(v === null ? 'Back to the usual' : v === '' ? `${x.s} left out` : v === '=' ? `Keeping ${x.s.toLowerCase()}` : `${v} instead of ${x.s.toLowerCase()}`, before), 60);
+}
+
+function moveSheet(date) {
+  const monday = L.mondayOf(date);
+  const list = [...L.weekOf(monday), ...L.weekOf(L.addDays(monday, 7))].filter((d) => d !== date && d >= today());
+  return `${sheetHead('Move it to', mainOf(docs[`d/${date}`])?.n)}<p class="soft-text">If that night already has a dinner, the two trade places.</p>
+    <ul class="plainlist">${list.map((d) => `<li><button data-act="moveto" data-date="${date}" data-to="${d}"><b>${L.longDate(d)}</b><small>${esc(mainOf(docs[`d/${d}`])?.n || 'open')}</small></button></li>`).join('')}</ul>`;
+}
+
+// ---------------------------------------------------------------- Recipes
+const TYPES = [['Main', 'Dinners'], ['Side', 'Sides'], ['Dessert', 'Desserts'], ['Breakfast', 'Breakfasts'], ['Snack', 'Snacks'], ['Smoothie', 'Smoothies'], ['Cocktail', 'Cocktails']];
+const findLevel = () => (find.for ? L.levelFor(docs, find.for.date) : L.levelNow(docs));
+function findRecipes() {
+  const words = find.q.toLowerCase().split(/\s+/).filter(Boolean), level = findLevel();
+  return data.recipes.filter((r) => {
+    if (r.t !== find.type || (find.protein && r.p !== find.protein) || (find.fav && docs[`m/${r.k}`] !== 1)) return false;
+    if (find.fits && level && checker(r, docs, level).fit === 'no') return false;
+    if (!words.length) return docs[`m/${r.k}`] !== -1;
+    r.text ??= `${r.n} ${r.i.map((x) => x.n).join(' ')} ${r.p}`.toLowerCase();
+    return words.every((w) => r.text.includes(w));
+  }).map((r) => ({ r, score: (docs[`m/${r.k}`] === 1 ? -100 : 0) + (words.length && !words.every((w) => r.n.toLowerCase().includes(w)) ? 50 : 0) + (level ? checker(r, docs, level).swaps : 0) }))
+    .sort((a, b) => a.score - b.score).map((x) => x.r);
+}
+function finder() {
+  const level = findLevel(), list = findRecipes(), shown = list.slice(0, find.more);
+  const proteins = [...new Set(data.recipes.filter((r) => r.t === find.type).map((r) => r.p))].sort();
+  return `<div class="finder">
+    <label class="search">${I.search}<input id="q" type="search" placeholder="Name or ingredient" value="${esc(find.q)}" data-input="q" autocomplete="off" aria-label="Search recipes"></label>
+    <div class="chips">
+      <label class="chip pick"><select id="f-type" data-change="type" aria-label="Kind of recipe">${TYPES.map(([t, n]) => `<option value="${t}" ${find.type === t ? 'selected' : ''}>${n}</option>`).join('')}</select>${I.down}</label>
+      ${find.type === 'Main' ? `<label class="chip pick"><select id="f-protein" data-change="protein" aria-label="Protein"><option value="">Any protein</option>${proteins.map((p) => `<option ${find.protein === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>${I.down}</label>` : ''}
+      <button class="chip ${find.fav ? 'on' : ''}" data-act="f-fav" data-key="f-fav" aria-pressed="${find.fav}">${I.heart}Favourites</button>
+      ${level ? `<button class="chip ${find.fits ? 'on' : ''}" data-act="f-fits" data-key="f-fits" aria-pressed="${find.fits}">Fits ${esc(levelName(level))}</button>` : ''}
+    </div>
+    <p class="soft-text">${plural(list.length, 'recipe')}</p>
+    ${list.length ? `<ul class="found">${shown.map((r) => {
+      const c = checker(r, docs, level), m = docs[`m/${r.k}`];
+      return `<li><button class="row" data-act="found" data-k="${r.k}" data-key="r-${r.k}">${tile(r)}<span class="what"><b>${esc(r.n)}</b><small>${esc(meta([r.c && `${Math.round(r.c)} kcal`, r.m[0] && `${Math.round(r.m[0])} g protein`, fitText(c, level), m === -1 && 'not suggested']))}</small></span>${m === 1 ? `<span class="fav">${I.heart}</span>` : ''}</button>${find.for ? `<button class="round soft" data-act="recipe" data-k="${r.k}" aria-label="Look at ${esc(r.n)}">${I.book}</button>` : ''}</li>`;
+    }).join('')}</ul>${list.length > shown.length ? '<button class="btn wide" data-act="more">Show more</button>' : ''}`
+    : `<div class="nothing"><b>Nothing matches.</b><p class="soft-text">Try fewer words${level && find.fits ? `, or switch off "Fits ${esc(levelName(level))}"` : ''}.</p></div>`}</div>`;
+}
+const recipesScreen = () => `${band('<h1>Recipes</h1>')}<main class="wrap one">${finder()}</main>`;
+const chooseSheet = () => `${sheetHead(find.for.side ? 'Add a side or dessert' : 'Choose a dinner', L.longDate(find.for.date))}${finder()}`;
+
+function recipeSheet(k) {
+  const r = byKey.get(k), level = findLevel();
+  return `${sheetHead(r.n, esc(TYPES.find(([t]) => t === r.t)?.[1].replace(/s$/, '') || ''))}
+    <div class="btnrow">${find.for ? `<button class="btn main" data-act="use" data-k="${k}" data-date="${find.for.date}">Use on ${L.DAYS[L.weekday(find.for.date)]}</button>` : `<button class="btn main" data-act="addto" data-k="${k}">Add to a night</button>`}${markButtons(r)}</div>
+    ${recipeBody(r, level, people())}`;
+}
+function addToSheet(k) {
+  const r = byKey.get(k), start = today();
+  return `${sheetHead('Which night?', esc(r.n))}<ul class="plainlist">${Array.from({ length: 21 }, (_, i) => L.addDays(start, i)).map((d) =>
+    `<li><button data-act="use" data-k="${k}" data-date="${d}"><b>${L.longDate(d)}</b><small>${esc(mainOf(docs[`d/${d}`])?.n || 'open')}</small></button></li>`).join('')}</ul>`;
+}
+
+// ---------------------------------------------------------------- Shopping
+function shopping() {
+  const dates = L.weekOf(view.monday), left = dates.filter((d) => d >= today());
+  const use = left.length ? left : dates;
+  const own = Object.entries(docs).filter(([k]) => k.startsWith(`x/${view.monday}/`)).map(([k, v]) => ({ id: `x-${k.split('/')[2]}`, key: k, name: v, amount: '', days: [] })).sort((a, b) => a.key.localeCompare(b.key));
+  const aisles = L.shoppingList({ data, docs, checker, dates: use });
+  return { aisles, own, skipped: left.length && left.length < 7 && dates.some((d) => d < today() && mainOf(docs[`d/${d}`])) };
+}
+const ticked = (id) => docs[`s/${view.monday}/${id}`] === 1;
+function itemRow(it) {
+  const days = it.days.map((d) => L.DAYS[L.weekday(d)].slice(0, 3)).join(', ');
+  return `<li class="${ticked(it.id) ? 'got' : ''}"><button data-act="tick" data-id="${it.id}" data-key="t-${it.id}" role="checkbox" aria-checked="${ticked(it.id)}"><span class="box">${I.check}</span><span class="what"><b>${esc(it.name)}</b>${days ? `<small>${days}</small>` : ''}</span><span class="amt">${esc(it.amount)}</span></button>${it.key ? `<button class="round soft" data-act="unown" data-k="${it.key}" aria-label="Remove ${esc(it.name)}">${I.close}</button>` : ''}</li>`;
+}
+function shoppingBody() {
+  const { aisles, own, skipped } = shopping();
+  const list = aisles.filter((a) => a.name !== 'Cupboard basics'), basics = aisles.find((a) => a.name === 'Cupboard basics');
+  const all = [...own, ...list.flatMap((a) => a.items)], done = all.filter((i) => ticked(i.id)).length;
+  const sort = (xs) => [...xs].sort((a, b) => ticked(a.id) - ticked(b.id));
+  return `<div class="shop-head"><h2>Shopping</h2><span class="soft-text">${done} of ${all.length} done</span>
+      <button class="btn small" data-act="copy">${navigator.share ? 'Send' : 'Copy'} list</button></div>
+    <div class="bar"><i class="w${all.length ? Math.round((done / all.length) * 20) : 0}"></i></div>
+    ${skipped ? '<p class="soft-text">Nights that have passed are left out.</p>' : ''}
+    <form class="own" data-submit="own"><input id="own" type="text" maxlength="80" placeholder="Add something else, like milk" aria-label="Add something else" autocomplete="off"><button class="round" aria-label="Add">${I.plus}</button></form>
+    ${own.length ? `<section class="aisle"><h3>Ours</h3><ul>${sort(own).map(itemRow).join('')}</ul></section>` : ''}
+    ${list.map((a) => `<section class="aisle"><h3>${esc(a.name)}</h3><ul>${sort(a.items).map(itemRow).join('')}</ul></section>`).join('')}
+    ${basics ? `<details class="aisle" id="basics" ${basicsOpen ? 'open' : ''}><summary><h3>Cupboard basics</h3><span class="soft-text">${basics.items.length} to check at home</span></summary><ul>${sort(basics.items).map(itemRow).join('')}</ul></details>` : ''}`;
+}
+let basicsOpen = false;
+document.addEventListener('toggle', (e) => { if (e.target.id === 'basics') basicsOpen = e.target.open; }, true);
+function shoppingScreen() {
+  const any = L.weekOf(view.monday).some((d) => mainOf(docs[`d/${d}`])) || shopping().own.length;
+  return `${band(weekBar())}<main class="wrap one">${any ? shoppingBody() : `<div class="nothing"><b>No dinners planned for this week yet.</b><p class="soft-text">Fill the week and the list writes itself.</p><button class="btn main" data-act="tab" data-tab="week">${I.week}Go to the week</button></div>`}</main>`;
+}
+function listText() {
+  const { aisles, own } = shopping();
+  const line = (i) => `${ticked(i.id) ? '✓' : '-'} ${i.name}${i.amount ? `, ${i.amount}` : ''}`;
+  return [`Shopping for ${L.weekLabel(view.monday)}`, ...(own.length ? ['', 'Ours', ...own.map(line)] : []), ...aisles.flatMap((a) => ['', a.name === 'Cupboard basics' ? 'Check at home' : a.name, ...a.items.map(line)])].join('\n');
+}
+
+// ---------------------------------------------------------------- Exodus rules
+const ACTIONS = [['eat', 'Eat it'], ['little', 'A little'], ['swap', 'Swap it'], ['avoid', 'Skip the recipe']];
+function rulesScreen() {
+  const level = L.levelNow(docs), changed = data.groups.filter((g) => docs[`p/rule/${g.k}`] != null);
+  const hidden = data.recipes.filter((r) => docs[`m/${r.k}`] === -1);
+  const swaps = Object.entries(docs).filter(([k]) => k.startsWith('a/')).sort((a, b) => a[1].s.localeCompare(b[1].s));
+  return `${band(`<h1>${esc(data.plan)}</h1>`)}<main class="wrap one">
+    <section><h2>How strict are we?</h2>${levelCards(level, 'level')}
+      <p class="soft-text">For one looser or stricter week, tap "${esc(data.plan)}: ${esc(levelName(level))}" above that week.</p></section>
+    <section><h2>Which nights?</h2><ul class="modes">${L.DAYS.map((day, i) => {
+      const m = docs[`p/night/${i}`] ?? '';
+      return `<li><span>${day}</span><div class="seg" role="radiogroup" aria-label="${day}">${[['', level ? 'On plan' : 'Cook'], ...(level ? [['free', 'Anything']] : []), ['off', 'No cooking']].map(([v, n]) => `<button role="radio" aria-checked="${m === v || (!level && !v && m === 'free')}" data-act="mode" data-day="${i}" data-v="${v}" data-key="mode-${i}-${v}">${n}</button>`).join('')}</div></li>`;
+    }).join('')}</ul></section>
+    ${level ? `<section><div class="shop-head"><h2>Your own rules</h2>${changed.length ? '<button class="btn small" data-act="reset">Back to the standard</button>' : ''}</div>
+      <p class="soft-text">${esc(levelName(level))} is already filled in. Change any food you see differently; it then counts at every level except Off.</p>
+      <ul class="rules">${data.groups.map((g) => {
+        const own = docs[`p/rule/${g.k}`], now = own ?? g.r[level];
+        const choices = g.k === 'meat_free' ? [['eat', 'Eat it'], ['avoid', 'Skip the recipe']] : ACTIONS;
+        return `<li class="${own != null ? 'own' : ''}"><label for="g-${g.k}"><b>${esc(g.l)}</b><small>${esc(now === 'little' && g.s ? cap(g.s) : g.c)}</small></label><span class="chip pick a-${now}"><select id="g-${g.k}" data-change="rule" data-g="${g.k}">${choices.map(([v, n]) => `<option value="${v}" ${now === v ? 'selected' : ''}>${n}</option>`).join('')}</select>${I.down}</span></li>`;
+      }).join('')}</ul></section>` : ''}
+    ${swaps.length ? `<section><h2>What we always use instead</h2><ul class="plainlist">${swaps.map(([k, v]) => `<li class="split"><span>${esc(v.s)} → <b>${v.n === '' ? 'left out' : v.n === '=' ? 'always kept' : esc(v.n)}</b></span><button class="btn small" data-act="forget-swap" data-k="${esc(k)}">Stop</button></li>`).join('')}</ul></section>` : ''}
+    <section><h2>At home</h2><div class="card flat">${stepper('We usually cook for', people(), 'people')}</div>
+      ${hidden.length ? `<h3>Dinners we don't want suggested</h3><ul class="plainlist">${hidden.map((r) => `<li class="split"><span>${esc(r.n)}</span><button class="btn small" data-act="hide" data-k="${r.k}">Bring back</button></li>`).join('')}</ul>` : ''}
+      <button class="btn quiet" data-act="signout">Lock this device</button></section>
+  </main>`;
+}
+let scope = 'week';
+function strictSheet() {
+  const level = scope === 'week' ? L.weekLevel(docs, view.monday) : L.levelNow(docs);
+  return `${sheetHead(`${data.plan}: how strict?`)}
+    <div class="seg full" role="radiogroup" aria-label="For when">${[['week', `Only ${L.weekLabel(view.monday)}`], ['all', 'Every week']].map(([v, n]) => `<button role="radio" aria-checked="${scope === v}" data-act="scope" data-v="${v}" data-key="scope-${v}">${n}</button>`).join('')}</div>
+    ${levelCards(level, scope === 'week' ? 'weeklevel' : 'level')}
+    <button class="btn main wide" data-act="back">Done</button>
+    <button class="btn quiet wide" data-act="to-rules">Nights off and your own rules</button>`;
+}
+function welcomeSheet() {
+  return `<div class="sheet-head"><div><h2 tabindex="-1">Are you doing ${esc(data.plan)}?</h2></div></div>
+    <p class="soft-text">Pick how strict. You can change it any time, for every week or just one.</p>
+    ${levelCards(L.levelNow(docs), 'level')}
+    <div class="card flat">${stepper('We usually cook for', people(), 'people')}</div>
+    <button class="btn main wide" data-act="welcomed">Start planning</button>`;
+}
+
+// ---------------------------------------------------------------- the months ahead
+function calendarSheet() {
+  const first = today().slice(0, 7), out = [];
+  const last = Math.max(12, (2027 - Number(first.slice(0, 4))) * 12 + 12 - Number(first.slice(5)));
+  for (let i = 0; i <= last; i++) {
+    const m = Number(first.slice(5)) - 1 + i, y = Number(first.slice(0, 4)) + Math.floor(m / 12), ym = `${y}-${String((m % 12) + 1).padStart(2, '0')}`;
+    let d = L.mondayOf(`${ym}-01`), weeks = '';
+    do {
+      const label = L.weekLabel(d);
+      weeks += `<button class="wk ${d === view.monday ? 'on' : ''}" data-act="gotoweek" data-monday="${d}" aria-label="Week of ${label}">${L.weekOf(d).map((x) => {
+        if (x.slice(0, 7) !== ym) return '<span></span>';
+        const r = mainOf(docs[`d/${x}`]);
+        return `<span class="${r ? foodClass(r) : docs[`d/${x}`]?.s ? 'plain' : ''} ${x === today() ? 'now' : ''}">${L.dayNum(x)}</span>`;
+      }).join('')}</button>`;
+      d = L.addDays(d, 7);
+    } while (d.slice(0, 7) === ym);
+    out.push(`<section class="month"><h3>${L.MONTHS[m % 12]} ${y}</h3>${weeks}</section>`);
+  }
+  const end = '2027-12-31', later = L.addDays(today(), 7 * 13);
+  return `${sheetHead('Plan further ahead')}
+    <p class="soft-text">Fills only the empty nights. Dinners don't come back within four weeks if we can help it.</p>
+    <div class="btnrow"><button class="btn" data-act="ahead" data-to="${L.addDays(L.mondayOf(today()), 27)}">4 weeks</button><button class="btn" data-act="ahead" data-to="${L.addDays(L.mondayOf(later), 6)}">3 months</button>${today() <= end ? `<button class="btn" data-act="ahead" data-to="${end}">All of 2027</button>` : ''}
+    ${Object.keys(docs).some((k) => k.startsWith('d/') && k.slice(2) > L.addDays(view.monday, 6)) ? `<button class="btn quiet" data-act="clear-after">Clear everything after ${L.weekLabel(view.monday)}</button>` : ''}</div>
+    <div class="months">${out.join('')}</div>`;
+}
+
+// ---------------------------------------------------------------- doing things
+const setNight = (date, v) => store.save({ [`d/${date}`]: v });
+function pickFor(dates, not = []) {
+  const picks = L.pickDinners({ data, docs, checker, dates, not });
+  return Object.fromEntries(Object.entries(picks).map(([d, r]) => [`d/${d}`, { ...(docs[`d/${d}`]?.n ? { n: docs[`d/${d}`].n } : {}), i: [{ k: r.k }] }]));
+}
+function use(k, date) {
+  const r = byKey.get(k), d = docs[`d/${date}`];
+  if (find.for?.side || (r.t !== 'Main' && d?.i?.length)) return store.save({ [`d/${date}`]: { ...(d?.i ? d : {}), s: undefined, i: [...(d?.i || []), { k }].slice(0, 6) } });
+  return setNight(date, { ...(d?.n ? { n: d.n } : {}), i: [{ k }, ...(d?.i?.slice(1) || [])] });
+}
+let seen = [];
+
+const acts = {
+  tab: (e) => (e.tab === view.tab && !stack.length ? scrollTo({ top: 0, behavior: 'smooth' }) : go({ tab: e.tab })),
+  shift: (e) => go({ monday: L.addDays(view.monday, Number(e.by)) }, false),
+  back, calendar: () => open(calendarSheet, 'big'),
+  gotoweek(e) { view.monday = e.monday; const n = stack.length; addEventListener('popstate', () => go({ tab: 'week', monday: e.monday }, false), { once: true }); history.go(-n); },
+  strict: () => { scope = 'week'; open(strictSheet); },
+  scope: (e) => { scope = e.v; drawSheet(); },
+  level(e) {
+    const l = Number(e.level), change = { 'p/level': l };
+    if (stack.length && scope === 'all') change[`w/${view.monday}`] = null;
+    store.save(change);
+  },
+  weeklevel(e) { const l = Number(e.level); store.save({ [`w/${view.monday}`]: l === L.levelNow(docs) ? null : { l } }); },
+  'to-rules'() { addEventListener('popstate', () => go({ tab: 'rules' }), { once: true }); closeAll(); },
+  welcomed: () => { if (docs['p/level'] == null) store.save({ 'p/level': L.levelNow(docs) }); closeAll(); },
+  night: (e) => open(() => nightSheet(e.date)),
+  fill() {
+    const dates = L.weekOf(view.monday).filter((d) => d >= today() && L.isEmpty(docs, d));
+    const before = store.save(pickFor(dates));
+    toast(`${plural(Object.keys(before).length, 'dinner')} picked`, before);
+  },
+  replace() {
+    const bad = L.weekOf(view.monday).filter((d) => { const it = docs[`d/${d}`]?.i?.[0], r = byKey.get(it?.k); return d >= today() && r && checker(r, docs, L.levelFor(docs, d), it).fit === 'no'; });
+    toast(`${plural(bad.length, 'dinner')} replaced`, store.save(pickFor(bad)));
+  },
+  shuffle(e) {
+    const now = mainOf(docs[`d/${e.date}`]);
+    seen = [...(seen.date === e.date ? seen : []), now?.k].filter(Boolean).slice(-15);
+    seen.date = e.date;
+    const change = pickFor([e.date], seen);
+    if (!Object.keys(change).length) return toast('Nothing else fits. Try a looser setting.');
+    const before = store.save(change);
+    toast(`${L.DAYS[L.weekday(e.date)]}: ${mainOf(docs[`d/${e.date}`]).n}`, before);
+  },
+  clear() {
+    const before = store.save(Object.fromEntries(L.weekOf(view.monday).filter((d) => d >= today() && docs[`d/${d}`]).map((d) => [`d/${d}`, null])));
+    toast('Week cleared', before);
+  },
+  'clear-after'() {
+    const end = L.addDays(view.monday, 6);
+    const before = store.save(Object.fromEntries(Object.keys(docs).filter((k) => k.startsWith('d/') && k.slice(2) > end && k.slice(2) >= today()).map((k) => [k, null])));
+    toast(`${plural(Object.keys(before).length, 'night')} cleared`, before);
+  },
+  ahead(e) {
+    const dates = [];
+    for (let d = today(); d <= e.to; d = L.addDays(d, 1)) if (L.isEmpty(docs, d)) dates.push(d);
+    if (!dates.length) return toast('Those nights are all planned already.');
+    const before = store.save(pickFor(dates));
+    toast(`${plural(Object.keys(before).length, 'dinner')} picked`, before);
+  },
+  undo() { const u = undoWith; toastEl.innerHTML = ''; undoWith = null; if (u) store.save(u); },
+  choose(e) { find.for = { date: e.date }; Object.assign(find, { type: 'Main', q: '', protein: '', fav: false, more: 60 }); open(chooseSheet, 'big'); },
+  extra(e) { find.for = { date: e.date, side: true }; Object.assign(find, { type: 'Side', q: '', protein: '', fav: false, more: 60 }); open(chooseSheet, 'big'); },
+  'drop-extra'(e) { const d = docs[`d/${e.date}`]; toast('Removed', setNight(e.date, { ...d, i: d.i.filter((_, i) => i !== Number(e.i)) })); },
+  found(e) {
+    if (!find.for) return open(() => recipeSheet(e.k));
+    acts.use({ k: e.k, date: find.for.date });
+  },
+  recipe: (e) => open(() => recipeSheet(e.k)),
+  addto: (e) => open(() => addToSheet(e.k)),
+  use(e) { const before = use(e.k, e.date); closeAll(); setTimeout(() => toast(`${byKey.get(e.k).n} on ${L.longDate(e.date)}`, before), 60); },
+  move: (e) => open(() => moveSheet(e.date)),
+  moveto(e) {
+    const before = store.save({ [`d/${e.date}`]: docs[`d/${e.to}`] ?? null, [`d/${e.to}`]: docs[`d/${e.date}`] ?? null });
+    closeAll(); setTimeout(() => toast(`Moved to ${L.longDate(e.to)}`, before), 60);
+  },
+  remove(e) { const before = setNight(e.date, null); closeAll(); setTimeout(() => toast(`${L.DAYS[L.weekday(e.date)]} is open again`, before), 60); },
+  status(e) { const before = setNight(e.date, { s: e.s }); closeAll(); setTimeout(() => toast(`${L.DAYS[L.weekday(e.date)]}: ${e.s === 'out' ? 'eating out' : 'leftovers'}`, before), 60); },
+  aswritten(e, el) { const d = docs[`d/${e.date}`]; setNight(e.date, { ...d, i: d.i.map((x) => (el.checked ? { ...x, w: 1 } : { k: x.k })) }); },
+  'night-people'(e) { const d = docs[`d/${e.date}`], n = Math.min(20, Math.max(1, (d.n ?? people()) + Number(e.by))); const v = { ...d, n }; if (n === people()) delete v.n; setNight(e.date, v); },
+  people: (e) => store.save({ 'p/people': Math.min(20, Math.max(1, people() + Number(e.by))) }),
+  fav: (e) => store.save({ [`m/${e.k}`]: docs[`m/${e.k}`] === 1 ? null : 1 }),
+  ingredient(e) { every = false; const at = { ...e }; open(() => ingredientSheet(at)); },
+  every: (e) => { every = !!e.v; drawSheet(); },
+  instead: (e) => useInstead(e.v),
+  'instead-reset': () => useInstead(null),
+  'forget-swap': (e) => toast('Back to the usual', store.save({ [e.k]: null })),
+  hide(e) { const on = docs[`m/${e.k}`] === -1; toast(on ? 'Back on the list' : "Won't be suggested again", store.save({ [`m/${e.k}`]: on ? null : -1 })); },
+  'f-fav': () => { find.fav = !find.fav; redraw(); },
+  'f-fits': () => { find.fits = !find.fits; redraw(); },
+  more: () => { find.more += 100; redraw(); },
+  tick: (e) => store.save({ [`s/${view.monday}/${e.id}`]: ticked(e.id) ? null : 1 }),
+  unown: (e) => toast('Removed', store.save({ [e.k]: null, [`s/${view.monday}/x-${e.k.split('/')[2]}`]: null })),
+  async copy() {
+    const text = listText();
+    try {
+      if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('List copied'); }
+    } catch (err) { if (err.name !== 'AbortError') toast("Couldn't copy the list on this device."); }
+  },
+  mode: (e) => store.save({ [`p/night/${e.day}`]: e.v || null }),
+  reset: () => toast('Back to the standard rules', store.save(Object.fromEntries(data.groups.map((g) => [`p/rule/${g.k}`, null])))),
+  signout: () => open(() => `${sheetHead('Lock this device?')}<p class="soft-text">Your plans stay safe for everyone else. You'll need the password to open them here again.</p><div class="stackv"><button class="btn main wide" data-act="signout-yes">Lock it</button><button class="btn quiet wide" data-act="back">Cancel</button></div>`),
+  'signout-yes'() { stack = []; drawSheet(); store.signOut(); },
+};
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (el && el.type !== 'checkbox' && acts[el.dataset.act]) acts[el.dataset.act](el.dataset, el);
+});
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.dataset.act) return acts[el.dataset.act]?.(el.dataset, el);
+  if (el.dataset.change === 'type') { find.type = el.value; find.protein = ''; redraw(); }
+  if (el.dataset.change === 'protein') { find.protein = el.value; redraw(); }
+  if (el.dataset.change === 'rule') {
+    const g = data.groups.find((x) => x.k === el.dataset.g);
+    store.save({ [`p/rule/${g.k}`]: el.value === g.r[L.levelNow(docs)] ? null : el.value });
+  }
+});
+document.addEventListener('input', (e) => { if (e.target.dataset.input === 'q') { find.q = e.target.value; find.more = 60; redraw(); } });
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (e.target.dataset.submit === 'own') {
+    const input = $('#own'), name = input.value.trim();
+    if (!name) return;
+    input.value = '';
+    store.save({ [`x/${view.monday}/${Date.now().toString(36)}`]: name });
+  }
+  if (e.target.dataset.submit === 'instead') { const v = $('#other').value.trim(); if (v) useInstead(cap(v)); }
+  if (e.target.dataset.submit === 'unlock') tryUnlock();
+});
+
+// ---------------------------------------------------------------- drawing
+const SCREENS = { week: weekScreen, recipes: recipesScreen, shopping: shoppingScreen, rules: rulesScreen };
+function draw() {
+  docs = store.all();
+  app.className = '';
+  put(app, SCREENS[view.tab]());
+  document.title = `${view.tab === 'rules' ? data.plan : TABS.find(([t]) => t === view.tab)[1]} · Our Dinners`;
+}
+function redraw() { if (stack.length) drawSheet(); else draw(); }
+store.onChange((what) => {
+  if (what === 'signed-out') return lockScreen();
+  if (!data) return;
+  if (what === 'status') { const s = $('#sync'); if (s) { s.textContent = syncText[store.status()]; s.className = `sync ${store.status()}`; } return; }
+  docs = store.all();
+  draw();
+  if (stack.length) drawSheet();
+});
+
+function lockScreen(message = '') {
+  document.title = 'Our Dinners';
+  data = null; stack = [];
+  if (sheet.open) sheet.close();
+  document.documentElement.classList.remove('locked');
+  app.className = 'locked-screen';
+  app.innerHTML = `<main class="lock">${logo}<h1>Our Dinners</h1>
+    <form data-submit="unlock"><label for="pw">Password</label>
+      <div class="pw"><input id="pw" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required><button type="button" id="show" aria-pressed="false">Show</button></div>
+      <p class="error" role="alert">${esc(message)}</p><button class="btn main wide" id="unlock">Open</button></form></main>`;
+  $('#show').onclick = (e) => { const p = $('#pw'), on = p.type === 'password'; p.type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); p.focus(); };
+  $('#pw').focus();
+}
+async function tryUnlock() {
+  const b = $('#unlock'), err = $('.error'), pw = $('#pw');
+  if (!pw.value.trim()) return;
+  b.disabled = true; b.textContent = 'Opening…'; err.textContent = '';
+  const r = await store.unlock(pw.value);
+  if (!r.error) return start();
+  b.disabled = false; b.textContent = 'Open';
+  err.textContent = { password: "That's not the password. Check capitals and try again.", wait: `Too many wrong tries. Wait ${plural(r.minutes || 10, 'minute')} and try again.`, offline: "Can't reach the planner. Check your internet and try again.", setup: "The planner's database isn't set up yet." }[r.error] || 'Something went wrong. Try again.';
+  pw.select();
+}
+
+async function start() {
+  app.className = 'locked-screen';
+  app.innerHTML = `<main class="lock">${logo}<p>Getting your recipes…</p></main>`;
+  let d;
+  try { d = await store.loadRecipes(); } catch (e) {
+    console.error(e);
+    app.innerHTML = `<main class="lock">${logo}<h1>Couldn't open the recipes</h1><p>Check your internet, then try again.</p><button class="btn main" id="retry">Try again</button><button class="btn quiet" id="relock">Type the password again</button></main>`;
+    $('#retry').onclick = start; $('#relock').onclick = () => store.signOut();
+    return;
+  }
+  data = d;
+  byKey = new Map(data.recipes.map((r) => [r.k, r]));
+  checker = L.makeChecker(data);
+  docs = store.all();
+  // Late in the week with nothing left to cook, next week is what matters.
+  const left = L.weekOf(view.monday).filter((x) => x >= today());
+  if (left.length <= 2 && !left.some((x) => docs[`d/${x}`])) view.monday = L.addDays(view.monday, 7);
+  const tab = location.hash.slice(1);
+  if (TABS.some(([t]) => t === tab)) view.tab = tab;
+  go({}, false);
+  await store.sync();
+  if (data && docs['p/level'] == null && !stack.length) { scope = 'first'; open(welcomeSheet, 'big'); }
+}
+
+if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (store.signedIn()) start(); else lockScreen();

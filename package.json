@@ -1,0 +1,13 @@
+{
+  "name": "meal-planner",
+  "private": true,
+  "type": "module",
+  "description": "Our Dinners: a shared weekly dinner planner behind a household password.",
+  "scripts": {
+    "dev": "node dev/server.mjs",
+    "test": "node dev/test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16"
+  }
+}

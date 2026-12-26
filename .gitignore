@@ -1,0 +1,6 @@
+node_modules/
+*.local.sql
+*.key
+planner_data.json
+recipes.json
+dev/shots/

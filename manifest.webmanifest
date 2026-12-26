@@ -1,0 +1,14 @@
+{
+  "name": "Our Dinners",
+  "short_name": "Dinners",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fadbe5",
+  "theme_color": "#fadbe5",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
