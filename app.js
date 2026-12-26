@@ -229,21 +229,29 @@ function lineHtml(l, i, scale, n, at) {
   return `<li class="${kind}"><button data-act="ingredient" data-k="${at.k}" data-x="${i}" data-date="${at.date || ''}" data-i="${at.i ?? ''}" data-key="ing-${at.i ?? ''}-${i}"><span class="amt">${left}</span><span>${text}</span>${I.swap}</button></li>`;
 }
 const kcLink = (r, cls = '', small = '') => `<a class="btn wide ${cls}" href="${esc(data.link + r.id)}" target="_blank" rel="noopener">${I.link}<span>Open the full recipe${small}</span></a>`;
-// The written steps and photos stay on Kitchen Coach. These are the household's own words.
+const topButtons = (r, cls = '') => (r.d ? `<div class="pair"><button class="btn ${cls}" data-act="howto" data-key="howto">How to cook it</button><a class="btn" href="${esc(data.link + r.id)}" target="_blank" rel="noopener">${I.link}Kitchen Coach</a></div>` : kcLink(r, cls, '<small>in Kitchen Coach</small>'));
+// The original text and photos stay on Kitchen Coach. These are the household's own words.
 const STEPS_MAX = 3500, drafts = {};
 function stepsSheet(k) {
   const r = byKey.get(k);
-  return `${sheetHead('Our steps', esc(r.n))}
-    <form data-submit="steps" data-k="${k}"><textarea id="steps" data-input="steps" data-k="${k}" maxlength="${STEPS_MAX}" rows="9" aria-label="Our steps for ${esc(r.n)}" placeholder="How we make it, one step per line">${esc(drafts[k] ?? docs[`n/${k}`] ?? '')}</textarea>
+  return `${sheetHead(r.d ? 'Our notes' : 'Our steps', esc(r.n))}
+    <form data-submit="steps" data-k="${k}"><textarea id="steps" data-input="steps" data-k="${k}" maxlength="${STEPS_MAX}" rows="9" aria-label="${r.d ? 'Our notes' : 'Our steps'} for ${esc(r.n)}" placeholder="${r.d ? 'What we do differently, what worked' : 'How we make it, one step per line'}">${esc(drafts[k] ?? docs[`n/${k}`] ?? '')}</textarea>
       <button class="btn main wide">Save</button></form>
     <p class="soft-text">Everyone with the password sees these.</p>`;
 }
-function howTo(r) {
-  const own = docs[`n/${r.k}`];
-  return `<section class="howto"><h3>How to cook it</h3>
-    ${own ? `<div class="steps">${esc(own).split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${x}</p>`).join('')}</div>` : ''}
+const listed = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+function howTo(r, c) {
+  const own = docs[`n/${r.k}`], low = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+  const swaps = [...new Set(c.lines.filter((l) => l.do === 'swap').map((l) => l.by.w))].map((w) =>
+    `<li><b>${esc(w)}</b> instead of ${esc(listed([...new Set(c.lines.filter((l) => l.do === 'swap' && l.by.w === w).map((l) => low(l.x.s)))]))}. ${esc(data.tips?.[w] || '')}</li>`);
+  const out = [...new Set(c.lines.filter((l) => l.do === 'drop').map((l) => low(l.x.s)))];
+  if (out.length) swaps.push(`<li>Leave out the ${esc(listed(out))}.</li>`);
+  return `<section class="howto"><h3 tabindex="-1">How to cook it</h3>
+    ${r.d ? `${swaps.length ? `<div class="steps swapnote"><p>Your swaps, wherever the steps name these:</p><ul>${swaps.join('')}</ul></div>` : ''}
+    <ol class="method">${r.d.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+    ${own ? `${r.d ? '<h4>Our notes</h4>' : ''}<div class="steps">${esc(own).split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${x}</p>`).join('')}</div>` : ''}
     <div class="stackv">${kcLink(r, '', '<small>steps and photos, in Kitchen Coach</small>')}
-    <button class="btn quiet wide" data-act="steps" data-k="${r.k}" data-key="steps-${r.k}">${own ? 'Change our steps' : 'Write our own steps'}</button></div></section>`;
+    <button class="btn quiet wide" data-act="steps" data-k="${r.k}" data-key="steps-${r.k}">${own ? 'Change' : r.d ? 'Add' : 'Write'} our ${r.d ? 'notes' : 'own steps'}</button></div></section>`;
 }
 function recipeBody(r, level, n, dish, at = {}) {
   const c = checker(r, docs, level, dish);
@@ -259,7 +267,7 @@ function recipeBody(r, level, n, dish, at = {}) {
     ${c.fit === 'no' ? `<div class="notice"><span>Doesn't fit ${esc(levelName(level))}: ${esc(c.why.join(', '))}.</span></div>` : ''}
     <p class="soft-text tip">Tap an ingredient to use something else.</p>
     <ul class="lines">${lines}</ul>
-    ${howTo(r)}`;
+    ${howTo(r, c)}`;
 }
 const markButtons = (r) => {
   const m = docs[`m/${r.k}`];
@@ -282,7 +290,7 @@ function nightSheet(date) {
   const w = !!d.i[0].w, needs = checker(r, docs, level).fit !== 'yes';
   const extras = d.i.slice(1).map((it, i) => [byKey.get(it.k), i + 1]).filter(([x]) => x);
   return `${sheetHead(r.n, L.longDate(date))}
-    ${kcLink(r, 'main', '<small>in Kitchen Coach</small>')}
+    ${topButtons(r, 'main')}
     <div class="btnrow">
       <button class="btn" data-act="choose" data-date="${date}">Choose another</button>
       <button class="btn" data-act="shuffle" data-date="${date}" data-key="again">${I.again}Surprise us</button>
@@ -384,7 +392,7 @@ function recipeSheet(k) {
   const r = byKey.get(k), level = findLevel();
   return `${sheetHead(r.n, esc(TYPES.find(([t]) => t === r.t)?.[1].replace(/s$/, '') || ''))}
     <div class="btnrow">${find.for ? `<button class="btn main" data-act="use" data-k="${k}" data-date="${find.for.date}">Use on ${L.DAYS[L.weekday(find.for.date)]}</button>` : `<button class="btn main" data-act="addto" data-k="${k}">Add to a night</button>`}${markButtons(r)}</div>
-    ${kcLink(r, '', '<small>in Kitchen Coach</small>')}
+    ${topButtons(r)}
     ${recipeBody(r, level, people())}`;
 }
 function addToSheet(k) {
@@ -534,6 +542,7 @@ const acts = {
     store.save(change);
   },
   weeklevel(e) { const l = Number(e.level); store.save({ [`w/${view.monday}`]: l === L.levelNow(docs) ? null : { l } }); },
+  howto() { const h = $('.howto h3', sheetBody); h.style.scrollMarginTop = `${$('.sheet-head', sheetBody).offsetHeight + 8}px`; h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); h.focus({ preventScroll: true }); },
   steps: (e) => open(() => stepsSheet(e.k)),
   'to-rules'() { addEventListener('popstate', () => go({ tab: 'rules' }), { once: true }); closeAll(); },
   welcomed: () => { if (docs['p/level'] == null) store.save({ 'p/level': L.levelNow(docs) }); closeAll(); },
@@ -657,7 +666,7 @@ document.addEventListener('submit', (e) => {
   if (e.target.dataset.submit === 'steps') {
     const k = e.target.dataset.k, v = $('#steps').value.trim().slice(0, STEPS_MAX), before = store.save({ [`n/${k}`]: v || null });
     delete drafts[k];
-    back(); setTimeout(() => toast(v ? 'Our steps are saved' : 'Our steps are removed', before), 60);
+    back(); setTimeout(() => toast(v ? 'Saved' : 'Removed', before), 60);
   }
   if (e.target.dataset.submit === 'unlock') tryUnlock();
 });

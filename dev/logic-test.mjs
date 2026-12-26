@@ -22,6 +22,13 @@ if (!existsSync(file)) {
   const mains = data.recipes.filter((r) => r.t === 'Main');
   const by = new Map(data.recipes.map((r) => [r.k, r]));
   const fits = (docs, l) => mains.filter((r) => checker(r, docs, l).fit !== 'no').length;
+
+  // Every dinner can be cooked from the app, and its shopping is complete
+  const holds = (name, item) => { const m = mains.find((r) => r.n.startsWith(name)); ok(m && m.i.some((x) => x.s === item), `${name} buys ${item}`); };
+  ok(mains.every((r) => r.d && r.d.length >= 3 && r.d.length <= 5 && r.d.every((s) => s.length > 10 && s.endsWith('.'))), 'cooking steps for every dinner');
+  holds('Burger Square', 'Brown sandwich thins'); holds('Creamy Cheesy Tuna Pasta', 'Tuna (tinned)'); holds('Spicy Mince Burrito', 'Tortilla wraps'); holds('Chicken Base Pizza', 'Egg whites');
+  ok(data.recipes.every((r) => r.i.length && r.i.every((x) => x.s && !/^[(]/.test(x.n))), 'no ingredient starts with a note');
+
   let n = 7;
   const rand = () => ((n = (n * 16807) % 2147483647) / 2147483647);
 
