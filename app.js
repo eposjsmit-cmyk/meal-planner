@@ -87,7 +87,7 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet) closeAll(); });
 // Redraws without losing what someone is typing or where they've scrolled.
 function put(el, html) {
   const a = document.activeElement;
-  const keep = a && el.contains(a) && a.id ? { id: a.id, value: a.value, s: a.selectionStart, e: a.selectionEnd, text: /^(search|text|password)$/.test(a.type) } : null;
+  const keep = a && el.contains(a) && a.id ? { id: a.id, value: a.value, s: a.selectionStart, e: a.selectionEnd, text: /^(search|text|password|textarea)$/.test(a.type) } : null;
   const focusKey = !keep && a && el.contains(a) ? a.dataset?.key : null;
   el.innerHTML = html;
   if (keep) {
@@ -228,6 +228,23 @@ function lineHtml(l, i, scale, n, at) {
   else if (l.do === 'bad') { kind = 'bad'; text = `${name}<small>not on the plan</small>`; }
   return `<li class="${kind}"><button data-act="ingredient" data-k="${at.k}" data-x="${i}" data-date="${at.date || ''}" data-i="${at.i ?? ''}" data-key="ing-${at.i ?? ''}-${i}"><span class="amt">${left}</span><span>${text}</span>${I.swap}</button></li>`;
 }
+const kcLink = (r, cls = '', small = '') => `<a class="btn wide ${cls}" href="${esc(data.link + r.id)}" target="_blank" rel="noopener">${I.link}<span>Open the full recipe${small}</span></a>`;
+// The written steps and photos stay on Kitchen Coach. These are the household's own words.
+const STEPS_MAX = 3500, drafts = {};
+function stepsSheet(k) {
+  const r = byKey.get(k);
+  return `${sheetHead('Our steps', esc(r.n))}
+    <form data-submit="steps" data-k="${k}"><textarea id="steps" data-input="steps" data-k="${k}" maxlength="${STEPS_MAX}" rows="9" aria-label="Our steps for ${esc(r.n)}" placeholder="How we make it, one step per line">${esc(drafts[k] ?? docs[`n/${k}`] ?? '')}</textarea>
+      <button class="btn main wide">Save</button></form>
+    <p class="soft-text">Everyone with the password sees these.</p>`;
+}
+function howTo(r) {
+  const own = docs[`n/${r.k}`];
+  return `<section class="howto"><h3>How to cook it</h3>
+    ${own ? `<div class="steps">${esc(own).split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${x}</p>`).join('')}</div>` : ''}
+    <div class="stackv">${kcLink(r, '', '<small>steps and photos, in Kitchen Coach</small>')}
+    <button class="btn quiet wide" data-act="steps" data-k="${r.k}" data-key="steps-${r.k}">${own ? 'Change our steps' : 'Write our own steps'}</button></div></section>`;
+}
 function recipeBody(r, level, n, dish, at = {}) {
   const c = checker(r, docs, level, dish);
   const [p, carbs, fat, fibre] = r.m;
@@ -242,7 +259,7 @@ function recipeBody(r, level, n, dish, at = {}) {
     ${c.fit === 'no' ? `<div class="notice"><span>Doesn't fit ${esc(levelName(level))}: ${esc(c.why.join(', '))}.</span></div>` : ''}
     <p class="soft-text tip">Tap an ingredient to use something else.</p>
     <ul class="lines">${lines}</ul>
-    <a class="btn wide" href="${esc(data.link + r.id)}" target="_blank" rel="noopener">${I.link}How to cook it, in Kitchen Coach</a>`;
+    ${howTo(r)}`;
 }
 const markButtons = (r) => {
   const m = docs[`m/${r.k}`];
@@ -265,8 +282,9 @@ function nightSheet(date) {
   const w = !!d.i[0].w, needs = checker(r, docs, level).fit !== 'yes';
   const extras = d.i.slice(1).map((it, i) => [byKey.get(it.k), i + 1]).filter(([x]) => x);
   return `${sheetHead(r.n, L.longDate(date))}
+    ${kcLink(r, 'main', '<small>in Kitchen Coach</small>')}
     <div class="btnrow">
-      <button class="btn main" data-act="choose" data-date="${date}">Choose another</button>
+      <button class="btn" data-act="choose" data-date="${date}">Choose another</button>
       <button class="btn" data-act="shuffle" data-date="${date}" data-key="again">${I.again}Surprise us</button>
       <button class="btn" data-act="move" data-date="${date}">Move</button>
       <button class="btn quiet" data-act="remove" data-date="${date}">Remove</button>
@@ -366,6 +384,7 @@ function recipeSheet(k) {
   const r = byKey.get(k), level = findLevel();
   return `${sheetHead(r.n, esc(TYPES.find(([t]) => t === r.t)?.[1].replace(/s$/, '') || ''))}
     <div class="btnrow">${find.for ? `<button class="btn main" data-act="use" data-k="${k}" data-date="${find.for.date}">Use on ${L.DAYS[L.weekday(find.for.date)]}</button>` : `<button class="btn main" data-act="addto" data-k="${k}">Add to a night</button>`}${markButtons(r)}</div>
+    ${kcLink(r, '', '<small>in Kitchen Coach</small>')}
     ${recipeBody(r, level, people())}`;
 }
 function addToSheet(k) {
@@ -515,6 +534,7 @@ const acts = {
     store.save(change);
   },
   weeklevel(e) { const l = Number(e.level); store.save({ [`w/${view.monday}`]: l === L.levelNow(docs) ? null : { l } }); },
+  steps: (e) => open(() => stepsSheet(e.k)),
   'to-rules'() { addEventListener('popstate', () => go({ tab: 'rules' }), { once: true }); closeAll(); },
   welcomed: () => { if (docs['p/level'] == null) store.save({ 'p/level': L.levelNow(docs) }); closeAll(); },
   night: (e) => open(() => nightSheet(e.date)),
@@ -624,7 +644,7 @@ document.addEventListener('change', (e) => {
     store.save({ [`p/rule/${g.k}`]: el.value === g.r[L.levelNow(docs)] ? null : el.value });
   }
 });
-document.addEventListener('input', (e) => { if (e.target.dataset.input === 'q') { find.q = e.target.value; find.more = 60; redraw(); } });
+document.addEventListener('input', (e) => { if (e.target.dataset.input === 'steps') drafts[e.target.dataset.k] = e.target.value; if (e.target.dataset.input === 'q') { find.q = e.target.value; find.more = 60; redraw(); } });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (e.target.dataset.submit === 'own') {
@@ -634,6 +654,11 @@ document.addEventListener('submit', (e) => {
     store.save({ [`x/${view.monday}/${Date.now().toString(36)}`]: name });
   }
   if (e.target.dataset.submit === 'instead') { const v = $('#other').value.trim(); if (v) useInstead(cap(v)); }
+  if (e.target.dataset.submit === 'steps') {
+    const k = e.target.dataset.k, v = $('#steps').value.trim().slice(0, STEPS_MAX), before = store.save({ [`n/${k}`]: v || null });
+    delete drafts[k];
+    back(); setTimeout(() => toast(v ? 'Our steps are saved' : 'Our steps are removed', before), 60);
+  }
   if (e.target.dataset.submit === 'unlock') tryUnlock();
 });
 

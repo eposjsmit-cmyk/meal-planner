@@ -28,6 +28,7 @@ export function weekLabel(monday) {
 //   w/{monday} {l: level just for that week} · d/{date} {i:[dish], n: people, s:'out'|'left', z: 1 suggested, not chosen}
 //   a dish is {k: recipe, w: 1 as written, a: {ingredient: what we use instead}}
 //   a/{ingredient} {s: name, n: what we always use instead}
+//   n/{recipe} the household's own cooking steps
 //   m/{recipe} 1 favourite, -1 hidden · s/{monday}/{item} 1 ticked · x/{monday}/{id} own item
 // "What we use instead" is a name, '' to leave it out, or '=' to keep what the recipe says.
 export const PEOPLE = 2;

@@ -6,6 +6,7 @@ A shared weekly dinner planner for the household, behind a password. Works on ph
   mark leftovers or eating out, and plan weeks or the whole year ahead.
 - **How strict:** Off, Light, Medium or Strict, for every week or just one. Nights off, and own rules per food.
 - **Ingredients:** tap any ingredient for alternatives that fit, for one dinner or for every dinner.
+- **Cooking:** a button opens the full recipe on its own website, and there's room for our own steps.
 - **Shopping:** the week's list by aisle, scaled to the number of people, with stand-ins already applied.
 
 ## How it's built
