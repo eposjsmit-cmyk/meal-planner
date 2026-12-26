@@ -705,3 +705,6 @@ async function start() {
 
 if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (store.signedIn()) start(); else lockScreen();
+
+// The fonts come last: on a slow connection the planner shouldn't wait for them.
+document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@500;700&display=swap' }));
