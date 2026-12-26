@@ -12,7 +12,7 @@ self.addEventListener('fetch', (e) => {
     const cache = await caches.open(NAME), kept = await cache.match(e.request, { ignoreSearch: ours });
     if (font && kept) return kept;
     try {
-      const res = await fetch(e.request, kept ? { signal: AbortSignal.timeout(4000) } : {});
+      const res = await fetch(e.request, { ...(ours ? { cache: 'no-cache' } : {}), ...(kept ? { signal: AbortSignal.timeout(4000) } : {}) });
       if (res.ok || res.type === 'opaque') cache.put(e.request, res.clone());
       return res;
     } catch (err) {
