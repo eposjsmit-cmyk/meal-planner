@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "Our Dinners",
-  "description": "Our weekly dinners and shopping list",
+  "description": "Our weekly meals and shopping list",
   "lang": "en",
   "short_name": "Dinners",
   "start_url": "./",

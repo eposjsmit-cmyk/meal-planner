@@ -1,12 +1,12 @@
 # Our Dinners
 
-A shared weekly dinner planner for the household, behind a password. Works on phones and computers.
+A shared weekly meal planner for the household, behind a password. Works on phones and computers.
 
-- **Week:** seven dinners at a glance. One tap suggests a week with or without Exodus, and dinners chosen by hand stay. Swap single nights, move dinners around,
-  mark leftovers or eating out, and plan weeks or the whole year ahead.
-- **How strict:** Off, Light, Medium or Strict, for every week or just one. Nights off, and own rules per food.
-- **Ingredients:** tap any ingredient for alternatives that fit, for one dinner or for every dinner.
-- **Cooking:** short steps for every dinner, also without internet, with a button to the full recipe on its own website and room for our own notes.
+- **Week:** breakfast, lunch and dinner for every day. Tick which of the three to suggest, then one tap fills the week with or without Exodus. Meals chosen by hand stay.
+  Swap or move single meals, mark leftovers or eating out, and plan weeks or the whole year ahead.
+- **How strict:** Off, Light, Medium or Strict, for every week, just one, or just its breakfasts. Nights off, and own rules per food.
+- **Ingredients:** tap any ingredient for alternatives that fit, for one meal or for every meal.
+- **Cooking:** short steps for every breakfast, lunch, dinner and smoothie, also without internet, with a button to the full recipe on its own website and room for our own notes.
 - **Shopping:** the week's list by aisle, scaled to the number of people, with stand-ins already applied.
 
 ## How it's built
@@ -17,6 +17,7 @@ Static site, no build step: `index.html`, `app.js` (screens), `logic.js` (rules,
 - **Recipes** are in `recipes.bin`, locked with AES-256. The key is not in this repository. The database
   hands it out after the right password.
 - **Plans** live in Supabase (the bible-guesser project, `config.js`), in the private schema `meals`.
+  Meals are saved as `b/`, `l/` and `d/` plus the date; the full list of keys is at the top of `logic.js`.
   The site only calls `public.meals_unlock` and `public.meals_sync` from `supabase/setup.sql`.
 
 Never commit the recipe data, `planner.key` or `supabase-setup.local.sql`. They stay in the folder above this one.

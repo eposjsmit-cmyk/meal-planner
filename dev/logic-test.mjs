@@ -20,12 +20,15 @@ if (!existsSync(file)) {
   const data = JSON.parse(readFileSync(file, 'utf8'));
   const checker = L.makeChecker(data);
   const mains = data.recipes.filter((r) => r.t === 'Main');
+  const of = (meal) => data.recipes.filter(L.suits[meal]);
   const by = new Map(data.recipes.map((r) => [r.k, r]));
   const fits = (docs, l) => mains.filter((r) => checker(r, docs, l).fit !== 'no').length;
 
   // Every dinner can be cooked from the app, and its shopping is complete
   const holds = (name, item) => { const m = mains.find((r) => r.n.startsWith(name)); ok(m && m.i.some((x) => x.s === item), `${name} buys ${item}`); };
   ok(mains.every((r) => r.d && r.d.length >= 3 && r.d.length <= 5 && r.d.every((s) => s.length > 10 && s.endsWith('.'))), 'cooking steps for every dinner');
+  ok(data.recipes.filter((r) => r.t === 'Breakfast' || r.t === 'Smoothie').every((r) => r.d && r.d.length >= 2 && r.d.length <= 5 && r.d.every((s) => s.length > 10 && s.endsWith('.'))), 'and for every breakfast and smoothie');
+  ok(of('l').length >= 100 && of('l').every((r) => r.t === 'Main') && of('b').length >= 100, 'enough breakfasts and lunches');
   holds('Burger Square', 'Brown sandwich thins'); holds('Creamy Cheesy Tuna Pasta', 'Tuna (tinned)'); holds('Spicy Mince Burrito', 'Tortilla wraps'); holds('Chicken Base Pizza', 'Egg whites');
   ok(data.recipes.every((r) => r.i.length && r.i.every((x) => x.s && !/^[(]/.test(x.n))), 'no ingredient starts with a note');
 
@@ -37,46 +40,55 @@ if (!existsSync(file)) {
   const swaps = [0, 1, 2, 3].map((l) => mains.reduce((s, r) => s + checker(r, {}, l).swaps, 0));
   ok(swaps[0] === 0 && swaps[1] < swaps[2] && swaps[2] < swaps[3], 'each level asks for more swaps than the one before');
   ok(fits({}, 0) === mains.length && fits({}, 3) >= 150, 'plenty to eat on Strict');
+  const breakfasts = [0, 1, 2, 3].map((l) => of('b').filter((r) => checker(r, {}, l).fit !== 'no'));
+  ok(breakfasts[0].length === of('b').length && breakfasts[3].length >= 15, `breakfasts that fit each level: ${breakfasts.map((b) => b.length).join(', ')}`);
+  ok(!breakfasts[2].some((r) => /oats|\bweet|bagel|toast|bran|granola/i.test(r.n)), 'no porridge or toast on Medium and up');
+  ok(!breakfasts[3].some((r) => /yoghurt|cheesecake|cottage/i.test(r.n)), 'no yoghurt or cottage cheese dishes on Strict');
   ok(fits({ 'p/rule/dairy': 'avoid' }, 2) < fits({}, 2), 'own rule counts');
   ok(fits({ 'p/rule/dairy': 'avoid' }, 0) === mains.length, 'own rules sleep while Exodus is off');
 
   // Every stand-in is itself allowed on Strict
   const banned = /mushroom|carrot|butternut|pumpkin|potato|rice(?!\b.*cauli)|cheese|yogh|milk|soy|aminos|sugar|honey|ostrich|bacon|pasta|bread|beans?\b/i;
   const standins = new Set(data.recipes.flatMap((r) => r.i.map((x) => x.w)).filter(Boolean));
-  for (const w of standins) ok(!banned.test(w.replace(/cauliflower rice|green beans/i, '')), `stand-in "${w}" is on the strict list`);
+  for (const w of standins) ok(!banned.test(w.replace(/cauliflower rice|green beans|unsweetened almond milk/i, '')), `stand-in "${w}" is on the strict list`);
+  for (const r of of('b')) for (const x of r.i) ok(!/broth/i.test(x.w || '') || /savoury/i.test(r.n), `${r.n}: no broth for breakfast`);
 
-  // Filling weeks
+  // Filling weeks, all three meals
+  const year = Array.from({ length: 364 }, (_, i) => L.addDays('2027-01-04', i));
   for (const level of [0, 1, 2, 3]) {
     const docs = { 'p/level': level };
-    const dates = Array.from({ length: 364 }, (_, i) => L.addDays('2027-01-04', i));
     const t0 = performance.now();
-    const picks = L.pickDinners({ data, docs, checker, dates, rand });
+    const picks = L.pickMeals({ data, docs, checker, slots: L.slotsOf(year), rand });
     const took = performance.now() - t0;
-    eq(Object.keys(picks).length, 364, `level ${level}: a whole year is filled`);
-    ok(took < 4000, `level ${level}: quickly (${Math.round(took)} ms)`);
-    let close = 0, same = 0, red = 0, oily = 0;
-    for (let i = 0; i < 364; i++) {
-      const r = picks[dates[i]];
-      ok(checker(r, docs, level).fit !== 'no', 'only dinners that fit');
-      for (let j = 1; j < 14 && i + j < 364; j++) if (picks[dates[i + j]].k === r.k) close++;
-      if (i && picks[dates[i - 1]].p === r.p) same++;
-    }
+    eq(Object.keys(picks).length, 364 * 3, `level ${level}: a whole year is filled`);
+    ok(took < 9000, `level ${level}: quickly (${Math.round(took)} ms)`);
+    ok(Object.entries(picks).every(([at, r]) => L.suits[L.mealOf(at)](r) && checker(r, docs, level).fit !== 'no'), `level ${level}: only recipes that suit the meal and fit`);
+    const close = { b: 0, l: 0, d: 0 };
+    let red = 0, oily = 0, twice = 0;
+    year.forEach((d, i) => {
+      if (picks[`l/${d}`].k === picks[`d/${d}`].k) twice++;
+      for (const m of 'bld') {
+        for (let j = 1; j < { b: 6, l: 6, d: 14 }[m] && i + j < 364; j++) if (picks[`${m}/${year[i + j]}`].k === picks[`${m}/${d}`].k) close[m]++;
+      }
+    });
     for (let w = 0; w < 52; w++) {
-      const wk = dates.slice(w * 7, w * 7 + 7).map((d) => picks[d]);
-      red = Math.max(red, wk.filter((r) => ['Beef', 'Ostrich'].includes(r.p)).length);
+      const wk = L.slotsOf(year.slice(w * 7, w * 7 + 7)).map((at) => picks[at]);
+      red = Math.max(red, wk.filter((r) => ['Beef', 'Ostrich', 'Lamb', 'Pork'].includes(r.p)).length);
       oily = Math.max(oily, wk.filter((r) => r.f).length);
     }
-    eq(close, 0, `level ${level}: nothing twice within two weeks`);
+    eq(close, { b: 0, l: 0, d: 0 }, `level ${level}: no repeats within two weeks for dinners, or six days for the rest`);
+    eq(twice, 0, `level ${level}: never the same lunch and dinner on one day`);
     ok(level < 3 || (red <= 3 && oily <= 1), `Strict: red meat ${red} and salmon or trout ${oily} a week at most`);
-    console.log(`  level ${level}: ${new Set(Object.values(picks).map((r) => r.k)).size} different dinners in a year, same protein two nights running ${same} times, ${Math.round(took)} ms`);
+    const kinds = [...'bld'].map((m) => new Set(year.map((d) => picks[`${m}/${d}`].k)).size);
+    console.log(`  level ${level}: ${kinds.join(' / ')} different breakfasts / lunches / dinners in a year, ${Math.round(took)} ms`);
   }
 
   // Nights off, one looser week, hidden dinners
   const docs = { 'p/level': 3, 'p/night/4': 'free', 'p/night/6': 'off', 'w/2027-01-11': { l: 0 } };
-  eq(['2027-01-07', '2027-01-08', '2027-01-12'].map((d) => L.levelFor(docs, d)), [3, 0, 0], 'free Fridays and a week off');
-  ok(!L.isEmpty(docs, '2027-01-10') && L.isEmpty(docs, '2027-01-09'), 'not cooking on Sundays');
+  eq(['d/2027-01-07', 'd/2027-01-08', 'b/2027-01-08', 'd/2027-01-12'].map((d) => L.levelFor(docs, d)), [3, 0, 3, 0], 'free Fridays and a week off');
+  ok(!L.isEmpty(docs, 'd/2027-01-10') && L.isEmpty(docs, 'd/2027-01-09') && L.isEmpty(docs, 'b/2027-01-10'), 'no dinner on Sundays, but still breakfast');
   const hide = Object.fromEntries(mains.slice(20).map((r) => [`m/${r.k}`, -1]));
-  const few = L.pickDinners({ data, docs: { 'p/level': 0, ...hide }, checker, dates: L.weekOf('2027-01-04'), rand });
+  const few = L.pickMeals({ data, docs: { 'p/level': 0, ...hide }, checker, slots: L.slotsOf(L.weekOf('2027-01-04'), 'd'), rand });
   ok(Object.values(few).every((r) => hide[`m/${r.k}`] !== -1) && Object.keys(few).length === 7, 'hidden dinners stay hidden');
 
   // Shopping adds up
@@ -88,6 +100,11 @@ if (!existsSync(file)) {
   const base = { 'p/level': 0, 'd/2027-01-04': night, 'd/2027-01-05': night };
   eq(find(list(base), 'Chicken breast').amount, L.amount(x.a * 4, 'g'), 'two people, two nights');
   eq(find(list({ ...base, 'p/people': 3, 'd/2027-01-05': { ...night, n: 1 } }), 'Chicken breast').amount, L.amount(x.a * 4, 'g'), 'three people, then one');
+  const egg = of('b').find((m) => m.s === 1 && m.i.some((i) => i.s === 'Eggs' && i.a === 2));
+  const all3 = { 'p/level': 0, 'b/2027-01-04': { i: [{ k: egg.k }] }, 'l/2027-01-04': night, 'd/2027-01-04': night };
+  eq([find(list(all3), 'Eggs').amount, find(list(all3), 'Chicken breast').amount], ['4', L.amount(x.a * 4, 'g')], 'breakfast, lunch and dinner are all on the list');
+  const whites = of('b').filter((m) => m.i.some((i) => i.s === 'Egg whites' && i.a && !i.u))[0];
+  ok(whites && /^\d+ g$/.test(find(list({ 'p/level': 0, 'b/2027-01-04': { i: [{ k: whites.k }] } }), 'Egg whites').amount), 'egg whites always in grams');
   const rice = mains.find((m) => m.i.some((i) => i.s === 'White rice') && checker(m, {}, 2).fit !== 'no');
   const one = { 'p/level': 2, 'd/2027-01-04': { i: [{ k: rice.k }] } };
   ok(find(list(one), 'Cauliflower rice') && !find(list(one), 'White rice'), 'the list buys the stand-in');
@@ -98,24 +115,41 @@ if (!existsSync(file)) {
   const mon = '2027-02-01', wk = L.weekOf(mon);
   const apply = (d, c) => { const o = { ...d }; for (const [k, v] of Object.entries(c)) if (v == null) delete o[k]; else o[k] = v; return o; };
   const dinners = (d, days = wk) => days.map((x) => d[`d/${x}`]?.i[0].k);
-  let st = { 'p/level': 3 };
-  st = apply(st, L.suggest({ data, docs: st, checker, dates: wk, levels: { [mon]: 3 }, rand }));
+  const go = (d, slots, level, more = {}) => apply(d, L.suggest({ data, docs: d, checker, slots, level, weeks: L.MEALS.reduce((o, m) => (slots.some((s) => L.mealOf(s) === m.k) ? { [mon]: (o[mon] || '') + m.k } : o), {}), rand, ...more }));
+  const nights = L.slotsOf(wk, 'd');
+  let st = go({ 'p/level': 3 }, nights, 3);
   ok(dinners(st).every((k) => k && checker(by.get(k), st, 3).fit !== 'no') && !st[`w/${mon}`], 'a week with the plan');
   const beforeOut = dinners(st);
-  st = apply(st, L.suggest({ data, docs: st, checker, dates: wk, levels: { [mon]: 0 }, not: beforeOut, rand }));
-  ok(L.weekLevel(st, mon) === 0 && L.weekLevel(st, '2027-02-08') === 3, 'without the plan, for that week only');
+  st = go(st, nights, 0, { not: beforeOut });
+  ok(L.weekLevel(st, mon, 'd') === 0 && L.weekLevel(st, '2027-02-08', 'd') === 3, 'without the plan, for that week only');
   ok(!dinners(st).some((k) => beforeOut.includes(k)), 'the next idea is a different week');
   const mine = { i: [{ k: mains[0].k }] };
   st = { ...st, [`d/${wk[2]}`]: mine, [`d/${wk[4]}`]: { s: 'out' }, 'p/night/6': 'off' };
   delete st[`d/${wk[6]}`];
-  eq(wk.filter((d) => L.canSuggest(st, d)), [wk[0], wk[1], wk[3], wk[5]], 'own dinners, eating out and nights off are left alone');
-  st = apply(st, L.suggest({ data, docs: st, checker, dates: wk.filter((d) => L.canSuggest(st, d)), levels: { [mon]: 3 }, rand }));
+  eq(nights.filter((s) => L.canSuggest(st, s)), [0, 1, 3, 5].map((i) => nights[i]), 'own dinners, eating out and nights off are left alone');
+  st = go(st, nights.filter((s) => L.canSuggest(st, s)), 3);
   ok(!st[`w/${mon}`] && st[`d/${wk[2]}`] === mine, 'back with the plan');
   const tiny = { 'p/level': 0, ...Object.fromEntries(mains.slice(8).map((r) => [`m/${r.k}`, -1])) };
-  const some = L.suggest({ data, docs: tiny, checker, dates: wk, not: mains.slice(0, 6).map((r) => r.k), rand });
+  const some = L.suggest({ data, docs: tiny, checker, slots: nights, level: 0, not: mains.slice(0, 6).map((r) => r.k), rand });
   eq(Object.keys(some).filter((k) => k.startsWith('d/')).length, 7, 'few recipes left: earlier ideas come back rather than an open night');
+
+  // Only the chosen meals, each as strict as asked
+  const kinds = (d) => [...'bld'].map((m) => wk.filter((x) => d[`${m}/${x}`]).length);
+  let my = go({ 'p/level': 3 }, nights, 3);
+  const kept = dinners(my);
+  my = go(my, L.slotsOf(wk, 'b'), 0);
+  eq(kinds(my), [7, 0, 7], 'breakfasts only fills breakfasts');
+  eq(dinners(my), kept, 'the dinners stay');
+  eq([...'bld'].map((m) => L.weekLevel(my, mon, m)), [0, 3, 3], 'breakfasts without Exodus, dinners still with it');
+  my = go(my, L.slotsOf(wk, 'bl'), 3);
+  eq([kinds(my), [...'bld'].map((m) => L.weekLevel(my, mon, m))], [[7, 7, 7], [3, 3, 3]], 'and back again, with lunches');
+  my = go(my, L.slotsOf(wk), 0);
+  eq([...'bld'].map((m) => L.weekLevel(my, mon, m)), [0, 0, 0], 'everything without Exodus');
+  eq(L.autoMeals({}), 'd', 'dinners until something else is ticked');
+  const old = { 'p/level': 2, [`w/${mon}`]: { l: 1 }, [`d/${wk[0]}`]: mine };
+  ok(L.levelFor(old, `d/${wk[0]}`) === 1 && list(old, wk).length > 0, 'what was saved before breakfasts and lunches still works');
   const later = Array.from({ length: 28 }, (_, i) => L.addDays(mon, i));
-  eq(L.freeWeeks({ ...st, 'w/2027-02-15': { l: 1 } }, later), ['2027-02-08', '2027-02-22'], 'planning ahead leaves started weeks as they are');
+  eq(L.freeWeeks({ ...st, 'w/2027-02-15': { l: 1 } }, L.slotsOf(later, 'bd')), { [mon]: 'b', '2027-02-08': 'bd', '2027-02-22': 'bd' }, 'planning ahead leaves started meals as they are');
 
   // Something else for an ingredient
   const id = L.slug('White rice'), date = '2027-01-04';
@@ -135,8 +169,8 @@ if (!existsSync(file)) {
   const alts = L.alternatives(data, one, 3, x2);
   ok(alts.length >= 4 && !alts[0].off && alts.at(-1).off, 'alternatives that fit come first');
   let without = 0;
-  for (const m of mains) for (const i of m.i) if (i.g !== 'Cupboard basics') { const a = L.alternatives(data, {}, 3, i); if (!a.length) without++; ok(!a.some((b) => b.n === i.s), 'never suggests the same thing'); }
-  ok(without <= 12, `nearly every ingredient has an alternative (${without} without)`);
+  for (const m of [...mains, ...of('b')]) for (const i of m.i) if (i.g !== 'Cupboard basics') { const a = L.alternatives(data, {}, 3, i); if (!a.length) without++; ok(!a.some((b) => b.n === i.s), 'never suggests the same thing'); }
+  ok(without <= 20, `nearly every ingredient has an alternative (${without} without)`);
   ok(by.size === data.recipes.length, 'recipe keys are unique');
   console.log(`planner: ${passed} checks passed`);
 }

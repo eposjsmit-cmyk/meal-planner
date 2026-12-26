@@ -1,4 +1,4 @@
-// The planner's rules, with no screen or storage code: dates, how strict, picking dinners, shopping.
+// The planner's rules, with no screen or storage code: dates, meals, how strict, picking recipes, shopping.
 
 // ---------------------------------------------------------------- dates ("2027-01-04", weeks start on Monday)
 const DAY = 86400000;
@@ -22,10 +22,22 @@ export function weekLabel(monday) {
   return a === b ? `${dayNum(monday)} – ${dayNum(end)} ${b}` : `${dayNum(monday)} ${a.slice(0, 3)} – ${dayNum(end)} ${b.slice(0, 3)}`;
 }
 
+// ---------------------------------------------------------------- the meals of a day
+// Every meal is saved under its own name, its "slot": b/2027-01-04, l/2027-01-04, d/2027-01-04.
+export const MEALS = [{ k: 'b', n: 'Breakfast', many: 'breakfasts' }, { k: 'l', n: 'Lunch', many: 'lunches' }, { k: 'd', n: 'Dinner', many: 'dinners' }];
+export const slot = (meal, date) => `${meal}/${date}`;
+export const mealOf = (at) => at[0];
+export const dateOf = (at) => at.slice(2);
+export const isSlot = (k) => /^[bld]\/\d/.test(k);
+export const slotsOf = (dates, meals = 'bld') => dates.flatMap((d) => MEALS.filter((m) => meals.includes(m.k)).map((m) => slot(m.k, d)));
+// Which meals a suggestion fills.
+export const autoMeals = (docs) => docs['p/auto'] || 'd';
+
 // ---------------------------------------------------------------- how strict
 // `docs` holds everything the household saved:
-//   p/level 0-3 · p/people · p/night/{0-6} 'free' or 'off' · p/rule/{group} an own choice
-//   w/{monday} {l: level just for that week} · d/{date} {i:[dish], n: people, s:'out'|'left', z: 1 suggested, not chosen}
+//   p/level 0-3 · p/people · p/auto meals to suggest, like 'bd' · p/night/{0-6} 'free' or 'off' (dinners) · p/rule/{group} an own choice
+//   w/{monday} {l: level just for that week, m: {b: level just for its breakfasts}}
+//   b/{date}, l/{date}, d/{date} {i:[dish], n: people, s:'out'|'left', z: 1 suggested, not chosen}
 //   a dish is {k: recipe, w: 1 as written, a: {ingredient: what we use instead}}
 //   a/{ingredient} {s: name, n: what we always use instead}
 //   n/{recipe} the household's own cooking steps
@@ -33,9 +45,19 @@ export function weekLabel(monday) {
 // "What we use instead" is a name, '' to leave it out, or '=' to keep what the recipe says.
 export const PEOPLE = 2;
 export const levelNow = (docs) => docs['p/level'] ?? 2;
-export const weekLevel = (docs, monday) => docs[`w/${monday}`]?.l ?? levelNow(docs);
-export const nightMode = (docs, date) => docs[`p/night/${weekday(date)}`] ?? '';
-export const levelFor = (docs, date) => (nightMode(docs, date) === 'free' ? 0 : weekLevel(docs, mondayOf(date)));
+export const weekLevel = (docs, monday, meal) => docs[`w/${monday}`]?.m?.[meal] ?? docs[`w/${monday}`]?.l ?? levelNow(docs);
+export const nightMode = (docs, at) => (mealOf(at) === 'd' ? docs[`p/night/${weekday(dateOf(at))}`] ?? '' : '');
+export const levelFor = (docs, at) => (nightMode(docs, at) === 'free' ? 0 : weekLevel(docs, mondayOf(dateOf(at)), mealOf(at)));
+
+// The week's setting once `meals` go to `level`. Other meals already planned that week keep theirs.
+export function weekAt(docs, monday, meals, level) {
+  const w = docs[`w/${monday}`], base = w?.l ?? levelNow(docs), days = weekOf(monday);
+  const others = MEALS.filter((m) => !meals.includes(m.k) && days.some((d) => docs[slot(m.k, d)]?.i));
+  if (others.every((m) => weekLevel(docs, monday, m.k) === level)) return level === levelNow(docs) ? null : { l: level };
+  const own = { ...w?.m, ...Object.fromEntries([...meals].map((k) => [k, level])) };
+  const m = Object.fromEntries(Object.entries(own).filter(([, l]) => l !== base));
+  return { ...(w?.l != null ? { l: w.l } : {}), m };
+}
 
 export function rulesFor(data, docs, level) {
   const out = {};
@@ -78,7 +100,7 @@ export function check(r, rules, groups, lib, own = () => undefined) {
     if (bad.length || swap.length) {
       if (x.o) { line.do = 'drop'; return; } // optional anyway
       if (bad.length) { why.push(x.s.toLowerCase()); line.do = 'bad'; return; }
-      if (x.x && swap.includes('grains')) { why.push(`it's built on ${x.s.toLowerCase()}`); line.do = 'bad'; return; }
+      if (x.x && swap.includes(x.x === 1 ? 'grains' : x.x)) { why.push(`it's built on ${x.s.toLowerCase()}`); line.do = 'bad'; return; }
       line.do = x.w ? 'swap' : 'drop';
       line.by = x;
       if (swap.some((t) => !groups[t]?.m)) swaps++;
@@ -125,91 +147,109 @@ export function alternatives(data, docs, level, x) {
   }).sort((a, b) => a.off - b.off);
 }
 
-// ---------------------------------------------------------------- choosing dinners
+// ---------------------------------------------------------------- choosing recipes
 const RED = new Set(['Beef', 'Ostrich', 'Lamb', 'Pork']);
 export const TOO_MANY = 4; // more swaps than this and it's hardly her recipe any more
+export const suits = { // what can be suggested for a meal
+  b: (r) => r.t === 'Breakfast' && (r.c ?? 0) >= 200,
+  l: (r) => r.l === 1 && (r.c ?? 0) >= 200,
+  d: (r) => r.t === 'Main' && (r.c ?? 0) >= 200,
+};
+const GAPS = { b: [14, 6, 3, 1, 0], l: [21, 10, 5, 1, 0], d: [28, 14, 6, 1, 0] }; // days before a recipe comes back, while there's enough to choose from
+const order = (at) => dateOf(at) + MEALS.findIndex((m) => m.k === mealOf(at));
 
-// Picks a dinner for every date in `dates`, looking at what's already planned around them.
-export function pickDinners({ data, docs, checker, dates, rand = Math.random, not = [] }) {
+// Picks a recipe for every slot in `slots`, looking at what's already planned around them.
+export function pickMeals({ data, docs, checker, slots, rand = Math.random, not = [] }) {
   const byKey = new Map(data.recipes.map((r) => [r.k, r]));
-  const mains = data.recipes.filter((r) => r.t === 'Main' && (r.c ?? 0) >= 200 && docs[`m/${r.k}`] !== -1);
-  const plan = new Map(); // date -> recipe
+  const pool = Object.fromEntries(MEALS.map((m) => [m.k, data.recipes.filter((r) => suits[m.k](r) && docs[`m/${r.k}`] !== -1)]));
+  const plan = new Map(); // slot -> recipe
   const used = new Map(); // recipe key -> dates
-  const note = (date, r) => {
-    plan.set(date, r);
+  const note = (at, r) => {
+    plan.set(at, r);
     if (!used.has(r.k)) used.set(r.k, []);
-    used.get(r.k).push(date);
+    used.get(r.k).push(dateOf(at));
   };
+  const open = new Set(slots);
   for (const [k, v] of Object.entries(docs)) {
-    if (k.startsWith('d/') && v?.i?.length && !dates.includes(k.slice(2))) {
+    if (isSlot(k) && v?.i?.length && !open.has(k)) {
       const r = byKey.get(v.i[0].k);
-      if (r) note(k.slice(2), r);
+      if (r) note(k, r);
     }
   }
   const out = {};
-  for (const date of [...dates].sort()) {
-    const level = levelFor(docs, date);
-    const cap = data.caps[level];
-    const week = weekOf(mondayOf(date)).filter((d) => d !== date && plan.has(d)).map((d) => plan.get(d));
-    const next = [plan.get(addDays(date, -1)), plan.get(addDays(date, 1))].filter(Boolean);
-    const count = (f) => week.filter(f).length;
+  for (const at of [...slots].sort((a, b) => (order(a) < order(b) ? -1 : 1))) {
+    const meal = mealOf(at), date = dateOf(at), level = levelFor(docs, at), cap = data.caps[level];
+    const planned = (list) => list.filter((s) => s !== at && plan.has(s)).map((s) => plan.get(s));
+    const days = weekOf(mondayOf(date));
+    const week = planned(days.map((d) => slot(meal, d))), all = cap ? planned(slotsOf(days)) : [];
+    const next = planned([slot(meal, addDays(date, -1)), slot(meal, addDays(date, 1)), ...(meal === 'b' ? [] : [slot('l', date), slot('d', date)])]);
+    const count = (list, f) => list.filter(f).length;
     let best = null;
-    for (const gap of [28, 14, 6, 0]) {
-      for (const r of mains) {
+    for (const gap of GAPS[meal]) {
+      for (const r of pool[meal]) {
         if (not.includes(r.k)) continue;
         const c = checker(r, docs, level);
         if (c.fit === 'no') continue;
         const near = Math.min(...(used.get(r.k) || []).map((d) => Math.abs(daysBetween(d, date))), 9999);
         if (near < gap) continue;
         if (gap && c.swaps > TOO_MANY) continue;
-        if (gap && cap?.red && RED.has(r.p) && count((w) => RED.has(w.p)) >= cap.red) continue;
-        if (gap && cap?.oily && r.f && count((w) => w.f) >= cap.oily) continue;
+        if (gap && cap?.red && RED.has(r.p) && count(all, (w) => RED.has(w.p)) >= cap.red) continue;
+        if (gap && cap?.oily && r.f && count(all, (w) => w.f) >= cap.oily) continue;
         let score = rand() * 5 - c.swaps * 0.9;
         if (docs[`m/${r.k}`] === 1) score += 3;
         if (near < 90) score -= 2;
-        score -= next.filter((n) => n.p === r.p).length * 3 + next.filter((n) => n.y === r.y).length * 2;
-        score -= Math.max(0, count((w) => w.p === r.p) - 1) * 2.5 + Math.max(0, count((w) => w.y === r.y) - 1) * 1.5;
+        if (meal === 'd' && r.l) score -= 1.5; // salads and lunchboxes are lunch first
+        if (meal !== 'b') score -= next.filter((n) => n.p === r.p).length * 3 + Math.max(0, count(week, (w) => w.p === r.p) - 1) * 2.5;
+        score -= next.filter((n) => n.y === r.y).length * 2 + Math.max(0, count(week, (w) => w.y === r.y) - 1) * 1.5;
         if (!best || score > best.score) best = { r, score };
       }
       if (best) break;
     }
     if (best) {
-      note(date, best.r);
-      out[date] = best.r;
+      note(at, best.r);
+      out[at] = best.r;
     }
   }
   return out;
 }
 
-export const isEmpty = (docs, date) => !docs[`d/${date}`] && nightMode(docs, date) !== 'off';
+export const isEmpty = (docs, at) => !docs[at] && nightMode(docs, at) !== 'off';
 
 // ---------------------------------------------------------------- suggesting whole weeks
 // How strict "with" means: what the week or the household already uses, else Medium.
 export const strictLevel = (docs, monday) => weekLevel(docs, monday) || levelNow(docs) || 2;
-// Nights a new suggestion may fill: open ones, and earlier suggestions nobody has touched.
-export const canSuggest = (docs, date) => nightMode(docs, date) !== 'off' && (!docs[`d/${date}`] || docs[`d/${date}`].z === 1);
+// Meals a new suggestion may fill: open ones, and earlier suggestions nobody has touched.
+export const canSuggest = (docs, at) => nightMode(docs, at) !== 'off' && (!docs[at] || docs[at].z === 1);
 
-// Dinners for `dates`, as changes to save. `levels` sets how strict some weeks are: {monday: level}.
-export function suggest({ data, docs, checker, dates, levels = {}, not = [], rand }) {
+// Recipes for `slots`, as changes to save. `weeks` says which meals of which weeks go to `level`: {monday: 'bd'}.
+export function suggest({ data, docs, checker, slots, level, weeks = {}, not = [], rand }) {
   const change = {}, next = { ...docs };
-  for (const [monday, l] of Object.entries(levels)) {
-    const k = `w/${monday}`;
-    if (l === levelNow(docs)) { if (docs[k]) change[k] = null; delete next[k]; } else change[k] = next[k] = { l };
+  for (const [monday, meals] of Object.entries(weeks)) {
+    const k = `w/${monday}`, w = weekAt(docs, monday, meals, level);
+    if (w) change[k] = next[k] = w; else { if (docs[k]) change[k] = null; delete next[k]; }
   }
-  const picks = pickDinners({ data, docs: next, checker, dates, not, rand });
-  const missing = dates.filter((d) => !picks[d]);
+  const picks = pickMeals({ data, docs: next, checker, slots, not, rand });
+  const missing = slots.filter((s) => !picks[s]);
   if (missing.length && not.length) { // too much left out: allow the earlier ideas again
-    for (const [d, r] of Object.entries(picks)) next[`d/${d}`] = { i: [{ k: r.k }] };
-    Object.assign(picks, pickDinners({ data, docs: { ...next }, checker, dates: missing, rand }));
+    for (const [s, r] of Object.entries(picks)) next[s] = { i: [{ k: r.k }] };
+    Object.assign(picks, pickMeals({ data, docs: { ...next }, checker, slots: missing, rand }));
   }
-  for (const [d, r] of Object.entries(picks)) change[`d/${d}`] = { i: [{ k: r.k }], z: 1 };
+  for (const [s, r] of Object.entries(picks)) change[s] = { i: [{ k: r.k }], z: 1 };
   return change;
 }
 
-// Which weeks may change how strict they are when planning ahead: those with nothing decided yet.
-export function freeWeeks(docs, dates) {
-  const busy = new Set(Object.keys(docs).filter((k) => k.startsWith('d/') && docs[k]?.i).map((k) => mondayOf(k.slice(2))));
-  return [...new Set(dates.map(mondayOf))].filter((m) => !busy.has(m) && !docs[`w/${m}`]);
+// When planning ahead, the weeks where a meal may still change how strict it is, as {monday: 'bd'}.
+// A meal that's already started keeps its setting, and so does a week set by hand that is still open.
+export function freeWeeks(docs, slots) {
+  const started = {};
+  for (const k in docs) if (isSlot(k) && docs[k]?.i) (started[mondayOf(dateOf(k))] ??= new Set()).add(mealOf(k));
+  const out = {};
+  for (const s of slots) {
+    const monday = mondayOf(dateOf(s)), meal = mealOf(s), busy = started[monday];
+    if (busy ? busy.has(meal) : docs[`w/${monday}`]) continue;
+    if (!out[monday]?.includes(meal)) out[monday] = (out[monday] || '') + meal;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- amounts
@@ -244,6 +284,7 @@ export function shoppingList({ data, docs, checker, dates }) {
   const items = new Map();
   const add = (name, aisle, n, unit, date, cooked) => {
     if (JUICE[unit] && /^(lemons|limes)$/i.test(name)) { n *= JUICE[unit]; unit = 'fruit'; }
+    if (!unit && name === 'Egg whites') { n *= 30; unit = 'g'; }
     const id = slug(name);
     if (!items.has(id)) items.set(id, { id, name, aisle, sums: new Map(), days: new Set() });
     const it = items.get(id);
@@ -253,15 +294,15 @@ export function shoppingList({ data, docs, checker, dates }) {
       it.sums.set(u, (it.sums.get(u) || 0) + n);
     }
   };
-  for (const date of dates) {
-    const d = docs[`d/${date}`];
+  for (const at of slotsOf(dates)) {
+    const d = docs[at], date = dateOf(at);
     if (!d?.i) continue;
     const people = d.n ?? docs['p/people'] ?? PEOPLE;
     for (const it of d.i) {
       const r = byKey.get(it.k);
       if (!r) continue;
       const scale = people / (r.s || 1);
-      for (const l of checker(r, docs, levelFor(docs, date), it).lines) {
+      for (const l of checker(r, docs, levelFor(docs, at), it).lines) {
         const { x, by } = l;
         if (l.do === 'drop') continue;
         if (l.do === 'swap') {
