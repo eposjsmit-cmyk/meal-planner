@@ -2,7 +2,7 @@
 
 A shared weekly dinner planner for the household, behind a password. Works on phones and computers.
 
-- **Week:** seven dinners at a glance. Fill the week with one tap, swap single nights, move dinners around,
+- **Week:** seven dinners at a glance. One tap suggests a week with or without Exodus, and dinners chosen by hand stay. Swap single nights, move dinners around,
   mark leftovers or eating out, and plan weeks or the whole year ahead.
 - **How strict:** Off, Light, Medium or Strict, for every week or just one. Nights off, and own rules per food.
 - **Ingredients:** tap any ingredient for alternatives that fit, for one dinner or for every dinner.

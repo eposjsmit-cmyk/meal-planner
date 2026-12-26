@@ -87,6 +87,29 @@ if (!existsSync(file)) {
   const asIs = { 'p/level': 2, 'd/2027-01-04': { i: [{ k: rice.k, w: 1 }] } };
   ok(find(list(asIs), 'White rice'), 'unless you cook it as written');
 
+  // One-tap suggestions, with and without the plan
+  const mon = '2027-02-01', wk = L.weekOf(mon);
+  const apply = (d, c) => { const o = { ...d }; for (const [k, v] of Object.entries(c)) if (v == null) delete o[k]; else o[k] = v; return o; };
+  const dinners = (d, days = wk) => days.map((x) => d[`d/${x}`]?.i[0].k);
+  let st = { 'p/level': 3 };
+  st = apply(st, L.suggest({ data, docs: st, checker, dates: wk, levels: { [mon]: 3 }, rand }));
+  ok(dinners(st).every((k) => k && checker(by.get(k), st, 3).fit !== 'no') && !st[`w/${mon}`], 'a week with the plan');
+  const beforeOut = dinners(st);
+  st = apply(st, L.suggest({ data, docs: st, checker, dates: wk, levels: { [mon]: 0 }, not: beforeOut, rand }));
+  ok(L.weekLevel(st, mon) === 0 && L.weekLevel(st, '2027-02-08') === 3, 'without the plan, for that week only');
+  ok(!dinners(st).some((k) => beforeOut.includes(k)), 'the next idea is a different week');
+  const mine = { i: [{ k: mains[0].k }] };
+  st = { ...st, [`d/${wk[2]}`]: mine, [`d/${wk[4]}`]: { s: 'out' }, 'p/night/6': 'off' };
+  delete st[`d/${wk[6]}`];
+  eq(wk.filter((d) => L.canSuggest(st, d)), [wk[0], wk[1], wk[3], wk[5]], 'own dinners, eating out and nights off are left alone');
+  st = apply(st, L.suggest({ data, docs: st, checker, dates: wk.filter((d) => L.canSuggest(st, d)), levels: { [mon]: 3 }, rand }));
+  ok(!st[`w/${mon}`] && st[`d/${wk[2]}`] === mine, 'back with the plan');
+  const tiny = { 'p/level': 0, ...Object.fromEntries(mains.slice(8).map((r) => [`m/${r.k}`, -1])) };
+  const some = L.suggest({ data, docs: tiny, checker, dates: wk, not: mains.slice(0, 6).map((r) => r.k), rand });
+  eq(Object.keys(some).filter((k) => k.startsWith('d/')).length, 7, 'few recipes left: earlier ideas come back rather than an open night');
+  const later = Array.from({ length: 28 }, (_, i) => L.addDays(mon, i));
+  eq(L.freeWeeks({ ...st, 'w/2027-02-15': { l: 1 } }, later), ['2027-02-08', '2027-02-22'], 'planning ahead leaves started weeks as they are');
+
   // Something else for an ingredient
   const id = L.slug('White rice'), date = '2027-01-04';
   const withA = (a, extra = {}) => ({ 'p/level': 2, [`d/${date}`]: { i: [{ k: rice.k, a }] }, ...extra });

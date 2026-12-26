@@ -195,12 +195,17 @@ function weekScreen() {
   const planned = dates.filter((d) => mainOf(docs[`d/${d}`]));
   const level = L.weekLevel(docs, view.monday), own = docs[`w/${view.monday}`]?.l != null && level !== L.levelNow(docs);
   const wrong = ahead.filter((d) => { const it = docs[`d/${d}`]?.i?.[0], r = byKey.get(it?.k); return r && checker(r, docs, L.levelFor(docs, d), it).fit === 'no'; });
+  const open7 = ahead.filter((d) => L.canSuggest(docs, d)), strict = L.strictLevel(docs, view.monday);
   const main = `
+    ${ahead.length ? `<div class="suggest"><h2>Suggest ${ahead.length < 7 ? 'the rest of this week' : 'a week'}</h2><div>
+      <button class="btn main" data-act="suggest" data-level="${strict}" data-key="with"><span>With ${esc(data.plan)}<small>${esc(levelName(strict))}</small></span></button>
+      <button class="btn butter" data-act="suggest" data-level="0" data-key="without"><span>Without ${esc(data.plan)}<small>any dinner</small></span></button></div>
+      ${ahead.some((d) => docs[`d/${d}`]?.i) ? `<p class="soft-text">${open7.length ? 'Tap again for other ideas. Dinners you chose yourself stay.' : "You've chosen every night yourself. Clear the week for new ideas."}</p>` : ''}</div>` : ''}
     ${wrong.length ? `<div class="notice"><span>${plural(wrong.length, 'dinner')} this week ${wrong.length === 1 ? "doesn't" : "don't"} fit ${esc(levelName(level))}.</span><button class="btn small" data-act="replace">Replace ${wrong.length === 1 ? 'it' : 'them'}</button></div>` : ''}
     <ol class="nights">${(view.monday === L.mondayOf(today()) ? dates.filter((d) => d >= today() || docs[`d/${d}`]) : dates).map(nightRow).join('')}</ol>
     <div class="actions">
-      ${empty.length ? `<button class="btn main" data-act="fill">${I.again}${empty.length === ahead.length && ahead.length === 7 ? 'Fill the week for us' : empty.length === 1 ? 'Fill the empty night' : `Fill ${empty.length} empty nights`}</button>` : ''}
-      ${planned.length ? `<button class="btn ${empty.length ? '' : 'main'} narrow-only" data-act="tab" data-tab="shopping">${I.bag}Shopping list</button>` : ''}
+      ${empty.length && empty.length < ahead.length ? `<button class="btn" data-act="fill">${I.again}${empty.length === 1 ? 'Fill the empty night' : `Fill ${empty.length} empty nights`}</button>` : ''}
+      ${planned.length ? `<button class="btn narrow-only" data-act="tab" data-tab="shopping">${I.bag}Shopping list</button>` : ''}
       <button class="btn" data-act="calendar">${I.week}Plan further ahead</button>
       ${ahead.some((d) => docs[`d/${d}`]) ? '<button class="btn quiet" data-act="clear">Clear this week</button>' : ''}
     </div>`;
@@ -303,7 +308,7 @@ function ingredientSheet({ k, x: xi, date, i }) {
 function useInstead(v) {
   const { k, x: xi, date, i } = $('.alts', sheetBody).dataset, x = byKey.get(k).i[Number(xi)], id = L.slug(x.s), change = {};
   const d = date ? docs[`d/${date}`] : null, dish = d?.i?.[Number(i)];
-  const withA = (a) => ({ ...d, i: d.i.map((it, n) => { if (n !== Number(i)) return it; const { a: _, ...rest } = it; return Object.keys(a).length ? { ...rest, a } : rest; }) });
+  const withA = (a) => ({ ...ours(d), i: d.i.map((it, n) => { if (n !== Number(i)) return it; const { a: _, ...rest } = it; return Object.keys(a).length ? { ...rest, a } : rest; }) });
   const { [id]: _, ...rest } = dish?.a || {};
   if (dish && !every) change[`d/${date}`] = withA(v === null ? rest : { ...rest, [id]: v });
   else {
@@ -452,6 +457,7 @@ function welcomeSheet() {
 }
 
 // ---------------------------------------------------------------- the months ahead
+let aheadWith = true;
 function calendarSheet() {
   const first = today().slice(0, 7), out = [];
   const last = Math.max(12, (2027 - Number(first.slice(0, 4))) * 12 + 12 - Number(first.slice(5)));
@@ -460,40 +466,46 @@ function calendarSheet() {
     let d = L.mondayOf(`${ym}-01`), weeks = '';
     do {
       const label = L.weekLabel(d);
-      weeks += `<button class="wk ${d === view.monday ? 'on' : ''}" data-act="gotoweek" data-monday="${d}" aria-label="Week of ${label}">${L.weekOf(d).map((x) => {
+      weeks += `<button class="wk ${d === view.monday ? 'on' : ''}" data-act="gotoweek" data-monday="${d}" aria-label="Week of ${label}, ${esc(data.plan)} ${esc(levelName(L.weekLevel(docs, d)).toLowerCase())}">${L.weekOf(d).map((x) => {
         if (x.slice(0, 7) !== ym) return '<span></span>';
         const r = mainOf(docs[`d/${x}`]);
         return `<span class="${r ? foodClass(r) : docs[`d/${x}`]?.s ? 'plain' : ''} ${x === today() ? 'now' : ''}">${L.dayNum(x)}</span>`;
-      }).join('')}</button>`;
+      }).join('')}<span class="meter m${L.weekLevel(docs, d)}"><i></i><i></i><i></i></span></button>`;
       d = L.addDays(d, 7);
     } while (d.slice(0, 7) === ym);
     out.push(`<section class="month"><h3>${L.MONTHS[m % 12]} ${y}</h3>${weeks}</section>`);
   }
   const end = '2027-12-31', later = L.addDays(today(), 7 * 13);
   return `${sheetHead('Plan further ahead')}
-    <p class="soft-text">Fills only the empty nights. Dinners don't come back within four weeks if we can help it.</p>
+    <div class="seg full" role="radiogroup" aria-label="With or without ${esc(data.plan)}">${[['1', `With ${data.plan}, ${levelName(L.levelNow(docs) || 2)}`], ['', `Without ${data.plan}`]].map(([v, t]) => `<button role="radio" aria-checked="${aheadWith === !!v}" data-act="ahead-with" data-v="${v}" data-key="aw-${v}">${esc(t)}</button>`).join('')}</div>
+    <p class="soft-text">Suggests dinners for the empty nights in the next:</p>
     <div class="btnrow"><button class="btn" data-act="ahead" data-to="${L.addDays(L.mondayOf(today()), 27)}">4 weeks</button><button class="btn" data-act="ahead" data-to="${L.addDays(L.mondayOf(later), 6)}">3 months</button>${today() <= end ? `<button class="btn" data-act="ahead" data-to="${end}">All of 2027</button>` : ''}
     ${Object.keys(docs).some((k) => k.startsWith('d/') && k.slice(2) > L.addDays(view.monday, 6)) ? `<button class="btn quiet" data-act="clear-after">Clear everything after ${L.weekLabel(view.monday)}</button>` : ''}</div>
+    <p class="soft-text">Weeks you've already started keep their own setting. The little bars show how strict each week is.</p>
     <div class="months">${out.join('')}</div>`;
 }
 
 // ---------------------------------------------------------------- doing things
-const setNight = (date, v) => store.save({ [`d/${date}`]: v });
+// Anything set by hand is ours from then on, so a new suggestion leaves it alone.
+const ours = (v) => { if (!v) return null; const { z: _, ...rest } = v; return rest; };
+const setNight = (date, v) => store.save({ [`d/${date}`]: ours(v) });
 function pickFor(dates, not = []) {
   const picks = L.pickDinners({ data, docs, checker, dates, not });
   return Object.fromEntries(Object.entries(picks).map(([d, r]) => [`d/${d}`, { ...(docs[`d/${d}`]?.n ? { n: docs[`d/${d}`].n } : {}), i: [{ k: r.k }] }]));
 }
 function use(k, date) {
   const r = byKey.get(k), d = docs[`d/${date}`];
-  if (find.for?.side || (r.t !== 'Main' && d?.i?.length)) return store.save({ [`d/${date}`]: { ...(d?.i ? d : {}), s: undefined, i: [...(d?.i || []), { k }].slice(0, 6) } });
+  if (find.for?.side || (r.t !== 'Main' && d?.i?.length)) return setNight(date, { ...(d?.i ? d : {}), i: [...(d?.i || []), { k }].slice(0, 6) });
   return setNight(date, { ...(d?.n ? { n: d.n } : {}), i: [{ k }, ...(d?.i?.slice(1) || [])] });
 }
 let seen = [];
+let ideas = []; // what the last few suggestions were, so the next one is different
 
 const acts = {
   tab: (e) => (e.tab === view.tab && !stack.length ? scrollTo({ top: 0, behavior: 'smooth' }) : go({ tab: e.tab })),
   shift: (e) => go({ monday: L.addDays(view.monday, Number(e.by)) }, false),
-  back, calendar: () => open(calendarSheet, 'big'),
+  back, calendar: () => { aheadWith = L.levelNow(docs) > 0; open(calendarSheet, 'big'); },
+  'ahead-with': (e) => { aheadWith = !!e.v; drawSheet(); },
   gotoweek(e) { view.monday = e.monday; const n = stack.length; addEventListener('popstate', () => go({ tab: 'week', monday: e.monday }, false), { once: true }); history.go(-n); },
   strict: () => { scope = 'week'; open(strictSheet); },
   scope: (e) => { scope = e.v; drawSheet(); },
@@ -508,12 +520,22 @@ const acts = {
   night: (e) => open(() => nightSheet(e.date)),
   fill() {
     const dates = L.weekOf(view.monday).filter((d) => d >= today() && L.isEmpty(docs, d));
-    const before = store.save(pickFor(dates));
-    toast(`${plural(Object.keys(before).length, 'dinner')} picked`, before);
+    const before = store.save(L.suggest({ data, docs, checker, dates }));
+    toast(`${plural(dates.length, 'dinner')} suggested`, before);
+  },
+  // One tap: with or without the plan, the whole week. Tap again for other ideas.
+  suggest(e) {
+    const level = Number(e.level), dates = L.weekOf(view.monday).filter((d) => d >= today() && L.canSuggest(docs, d));
+    if (!dates.length) return toast("You've chosen every night yourself. Clear the week for new ideas.");
+    ideas = [...ideas, ...dates.map((d) => docs[`d/${d}`]?.i?.[0].k)].filter(Boolean).slice(-42);
+    const change = L.suggest({ data, docs, checker, dates, levels: { [view.monday]: level }, not: ideas });
+    const n = Object.keys(change).filter((k) => k.startsWith('d/')).length;
+    const before = store.save(change);
+    toast(`${plural(n, 'dinner')} suggested, ${level ? `with ${data.plan}: ${levelName(level)}` : `without ${data.plan}`}`, before);
   },
   replace() {
     const bad = L.weekOf(view.monday).filter((d) => { const it = docs[`d/${d}`]?.i?.[0], r = byKey.get(it?.k); return d >= today() && r && checker(r, docs, L.levelFor(docs, d), it).fit === 'no'; });
-    toast(`${plural(bad.length, 'dinner')} replaced`, store.save(pickFor(bad)));
+    toast(`${plural(bad.length, 'dinner')} replaced`, store.save(Object.fromEntries(Object.entries(pickFor(bad)).map(([k, v]) => [k, { ...v, z: 1 }]))));
   },
   shuffle(e) {
     const now = mainOf(docs[`d/${e.date}`]);
@@ -537,8 +559,12 @@ const acts = {
     const dates = [];
     for (let d = today(); d <= e.to; d = L.addDays(d, 1)) if (L.isEmpty(docs, d)) dates.push(d);
     if (!dates.length) return toast('Those nights are all planned already.');
-    const before = store.save(pickFor(dates));
-    toast(`${plural(Object.keys(before).length, 'dinner')} picked`, before);
+    const level = aheadWith ? L.levelNow(docs) || 2 : 0;
+    const levels = Object.fromEntries(L.freeWeeks(docs, dates).map((m) => [m, level]));
+    const change = L.suggest({ data, docs, checker, dates, levels });
+    const n = Object.keys(change).filter((k) => k.startsWith('d/')).length;
+    const before = store.save(change);
+    toast(`${plural(n, 'dinner')} suggested, ${aheadWith ? 'with' : 'without'} ${data.plan}`, before);
   },
   undo() { const u = undoWith; toastEl.innerHTML = ''; undoWith = null; if (u) store.save(u); },
   choose(e) { find.for = { date: e.date }; Object.assign(find, { type: 'Main', q: '', protein: '', fav: false, more: 60 }); open(chooseSheet, 'big'); },
@@ -553,12 +579,12 @@ const acts = {
   use(e) { const before = use(e.k, e.date); closeAll(); setTimeout(() => toast(`${byKey.get(e.k).n} on ${L.longDate(e.date)}`, before), 60); },
   move: (e) => open(() => moveSheet(e.date)),
   moveto(e) {
-    const before = store.save({ [`d/${e.date}`]: docs[`d/${e.to}`] ?? null, [`d/${e.to}`]: docs[`d/${e.date}`] ?? null });
+    const before = store.save({ [`d/${e.date}`]: ours(docs[`d/${e.to}`]), [`d/${e.to}`]: ours(docs[`d/${e.date}`]) });
     closeAll(); setTimeout(() => toast(`Moved to ${L.longDate(e.to)}`, before), 60);
   },
   remove(e) { const before = setNight(e.date, null); closeAll(); setTimeout(() => toast(`${L.DAYS[L.weekday(e.date)]} is open again`, before), 60); },
   status(e) { const before = setNight(e.date, { s: e.s }); closeAll(); setTimeout(() => toast(`${L.DAYS[L.weekday(e.date)]}: ${e.s === 'out' ? 'eating out' : 'leftovers'}`, before), 60); },
-  aswritten(e, el) { const d = docs[`d/${e.date}`]; setNight(e.date, { ...d, i: d.i.map((x) => (el.checked ? { ...x, w: 1 } : { k: x.k })) }); },
+  aswritten(e, el) { const d = docs[`d/${e.date}`]; setNight(e.date, { ...d, i: d.i.map(({ w: _, ...x }) => (el.checked ? { ...x, w: 1 } : x)) }); },
   'night-people'(e) { const d = docs[`d/${e.date}`], n = Math.min(20, Math.max(1, (d.n ?? people()) + Number(e.by))); const v = { ...d, n }; if (n === people()) delete v.n; setNight(e.date, v); },
   people: (e) => store.save({ 'p/people': Math.min(20, Math.max(1, people() + Number(e.by))) }),
   fav: (e) => store.save({ [`m/${e.k}`]: docs[`m/${e.k}`] === 1 ? null : 1 }),

@@ -25,7 +25,7 @@ export function weekLabel(monday) {
 // ---------------------------------------------------------------- how strict
 // `docs` holds everything the household saved:
 //   p/level 0-3 · p/people · p/night/{0-6} 'free' or 'off' · p/rule/{group} an own choice
-//   w/{monday} {l: level just for that week} · d/{date} {i:[dish], n: people, s:'out'|'left'}
+//   w/{monday} {l: level just for that week} · d/{date} {i:[dish], n: people, s:'out'|'left', z: 1 suggested, not chosen}
 //   a dish is {k: recipe, w: 1 as written, a: {ingredient: what we use instead}}
 //   a/{ingredient} {s: name, n: what we always use instead}
 //   m/{recipe} 1 favourite, -1 hidden · s/{monday}/{item} 1 ticked · x/{monday}/{id} own item
@@ -181,6 +181,35 @@ export function pickDinners({ data, docs, checker, dates, rand = Math.random, no
 }
 
 export const isEmpty = (docs, date) => !docs[`d/${date}`] && nightMode(docs, date) !== 'off';
+
+// ---------------------------------------------------------------- suggesting whole weeks
+// How strict "with" means: what the week or the household already uses, else Medium.
+export const strictLevel = (docs, monday) => weekLevel(docs, monday) || levelNow(docs) || 2;
+// Nights a new suggestion may fill: open ones, and earlier suggestions nobody has touched.
+export const canSuggest = (docs, date) => nightMode(docs, date) !== 'off' && (!docs[`d/${date}`] || docs[`d/${date}`].z === 1);
+
+// Dinners for `dates`, as changes to save. `levels` sets how strict some weeks are: {monday: level}.
+export function suggest({ data, docs, checker, dates, levels = {}, not = [], rand }) {
+  const change = {}, next = { ...docs };
+  for (const [monday, l] of Object.entries(levels)) {
+    const k = `w/${monday}`;
+    if (l === levelNow(docs)) { if (docs[k]) change[k] = null; delete next[k]; } else change[k] = next[k] = { l };
+  }
+  const picks = pickDinners({ data, docs: next, checker, dates, not, rand });
+  const missing = dates.filter((d) => !picks[d]);
+  if (missing.length && not.length) { // too much left out: allow the earlier ideas again
+    for (const [d, r] of Object.entries(picks)) next[`d/${d}`] = { i: [{ k: r.k }] };
+    Object.assign(picks, pickDinners({ data, docs: { ...next }, checker, dates: missing, rand }));
+  }
+  for (const [d, r] of Object.entries(picks)) change[`d/${d}`] = { i: [{ k: r.k }], z: 1 };
+  return change;
+}
+
+// Which weeks may change how strict they are when planning ahead: those with nothing decided yet.
+export function freeWeeks(docs, dates) {
+  const busy = new Set(Object.keys(docs).filter((k) => k.startsWith('d/') && docs[k]?.i).map((k) => mondayOf(k.slice(2))));
+  return [...new Set(dates.map(mondayOf))].filter((m) => !busy.has(m) && !docs[`w/${m}`]);
+}
 
 // ---------------------------------------------------------------- amounts
 const FRACTIONS = [[0.25, '¼'], [0.333, '⅓'], [0.5, '½'], [0.667, '⅔'], [0.75, '¾']];
