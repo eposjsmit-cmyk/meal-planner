@@ -1,0 +1,3 @@
+#!/bin/sh
+# Gives every commit its own version, so phones pick it up.
+node dev/stamp.mjs --staged && git add sw.js

@@ -1,6 +1,7 @@
 // The screens. Each one is drawn from the saved plan; every tap is handled in `acts` below.
 import * as store from './store.js';
 import * as L from './logic.js';
+import * as update from './update.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app'), sheet = $('#sheet'), sheetBody = $('#sheet-body'), toastEl = $('#toast');
@@ -500,7 +501,13 @@ function rulesScreen() {
     <section><h2>At home</h2><div class="card flat">${stepper('We usually cook for', people(), 'people')}</div>
       ${hidden.length ? `<h3>Recipes we don't want suggested</h3><ul class="plainlist">${hidden.map((r) => `<li class="split"><span>${esc(r.n)}</span><button class="btn small" data-act="hide" data-k="${r.k}">Bring back</button></li>`).join('')}</ul>` : ''}
       <button class="btn quiet" data-act="signout">Lock this device</button></section>
+    ${update.version ? `<section><h2>This app</h2><p class="soft-text">Version of ${esc(versionSaid(update.version))}. New versions come in by themselves when there's internet.</p>
+      <div class="looknew"><button class="btn small" data-act="newest" data-key="newest">Check for a new version</button><span id="looked" class="soft-text" role="status"></span></div></section>` : ''}
   </main>`;
+}
+function versionSaid(v) { // "2026-12-27-0930-1a2b3c4d" -> "27 December 2026, 09:30"
+  const [y, m, d, t] = v.split('-');
+  return `${new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}, ${t.slice(0, 2)}:${t.slice(2)}`;
 }
 let scope = 'week';
 function strictSheet() {
@@ -690,6 +697,13 @@ const acts = {
   },
   mode: (e) => store.save({ [`p/night/${e.day}`]: e.v || null }),
   reset: () => toast('Back to the standard rules', store.save(Object.fromEntries(data.groups.map((g) => [`p/rule/${g.k}`, null])))),
+  async newest(e, el) {
+    el.disabled = true; el.textContent = 'Checking…'; $('#looked').textContent = '';
+    const found = await update.lookNow();
+    el.disabled = false; el.textContent = 'Check for a new version';
+    const said = $('#looked');
+    if (said) said.textContent = { newest: 'You have the newest version.', coming: 'A new version is coming in. The app opens it by itself.', offline: "Can't check right now. The app tries again by itself." }[found];
+  },
   signout: () => open(() => `${sheetHead('Lock this device?')}<p class="soft-text">Your plans stay safe for everyone else. You'll need the password to open them here again.</p><div class="stackv"><button class="btn main wide" data-act="signout-yes">Lock it</button><button class="btn quiet wide" data-act="back">Cancel</button></div>`),
   'signout-yes'() { stack = []; drawSheet(); store.signOut(); },
 };
@@ -786,12 +800,15 @@ async function start() {
   if (left.length <= 2 && !L.slotsOf(left).some((s) => docs[s])) view.monday = L.addDays(view.monday, 7);
   const tab = location.hash.slice(1);
   if (TABS.some(([t]) => t === tab)) view.tab = tab;
+  if (update.fresh && history.state?.monday >= L.mondayOf(today())) view.monday = history.state.monday; // the same week as before the update
   go({}, false);
+  if (update.fresh) toast('The app is updated');
   await store.sync();
   if (data && docs['p/level'] == null && !stack.length) { scope = 'first'; open(welcomeSheet, 'big'); }
 }
 
-if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+update.holdWhen(() => Object.keys(drafts).length > 0); // steps being written are only in memory
+update.known.then(() => { if (data && view.tab === 'rules' && !stack.length) draw(); });
 if (store.signedIn()) start(); else lockScreen();
 
 // The fonts come last: on a slow connection the planner shouldn't wait for them.

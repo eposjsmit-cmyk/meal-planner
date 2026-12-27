@@ -5,7 +5,10 @@
   "description": "Our Dinners: a shared weekly dinner planner behind a household password.",
   "scripts": {
     "dev": "node dev/server.mjs",
-    "test": "node dev/test.mjs"
+    "test": "node dev/test.mjs",
+    "stamp": "node dev/stamp.mjs",
+    "live": "node dev/stamp.mjs --live",
+    "prepare": "git config core.hooksPath dev/hooks"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16"

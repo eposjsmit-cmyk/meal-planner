@@ -69,4 +69,14 @@ ok((await unlock(LOCAL_PASSWORD)).error === 'password', 'old password stops work
 ok((await sync((await unlock('another-local-one')).token)).docs['p/level'] === 2, 'plans are kept');
 
 console.log(`database: ${passed} checks passed`);
+
+// Phones only get a new version when sw.js lists exactly the files as they are now
+const { state, NAMES } = await import('./stamp.mjs');
+const { readFileSync } = await import('node:fs');
+const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const needed = new Set([...text('index.html').matchAll(/(?:src|href)="([\w./-]+\.(?:js|css|svg))"/g)].map((m) => m[1]));
+for (const f of NAMES.filter((n) => n.endsWith('.js'))) for (const m of text(f).matchAll(/(?:from|import\() ?'\.\/([\w./-]+)'/g)) needed.add(m[1]);
+assert.deepEqual([...needed].filter((f) => !NAMES.includes(f)), [], 'every file the app needs is kept on the phone');
+assert.ok(state().upToDate, 'sw.js is behind: run "npm run stamp"');
+console.log(`updates: ${needed.size} files the app needs are all in the version list`);
 if (process.argv[2] !== 'db') await import('./logic-test.mjs');
