@@ -32,14 +32,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const bad = (await Promise.all(Object.entries(files).map(async ([f, h]) => (print(await get(f)) === h ? null : f)))).filter(Boolean);
     const same = sw === readFileSync(join(ROOT, 'sw.js'), 'utf8');
     console.log(`online: version ${BLOCK.exec(sw)[1]}, ${Object.keys(files).length - bad.length} of ${Object.keys(files).length} files right${bad.length ? `, wrong: ${bad.join(', ')}` : ''}, ${same ? 'same as here' : 'NOT the version here'}`);
-    process.exit(bad.length || !same ? 1 : 0);
-  }
-  const { sw, now, upToDate } = state(how === '--staged' ? (f) => execFileSync('git', ['show', `:${f}`], { cwd: ROOT, maxBuffer: 1e8 }) : undefined);
-  if (upToDate) console.log(`version ${BLOCK.exec(sw)[1]} is up to date`);
-  else if (how === '--check') { console.error('sw.js is behind: run "npm run stamp"'); process.exit(1); } else {
-    const d = new Date(), two = (n) => String(n).padStart(2, '0');
-    const version = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}-${createHash('sha256').update(JSON.stringify(now)).digest('hex').slice(0, 8)}`;
-    writeFileSync(join(ROOT, 'sw.js'), sw.replace(BLOCK, () => `const VERSION = '${version}';\nconst FILES = {\n${Object.entries(now).map(([f, h]) => `  '${f}': '${h}',\n`).join('')}};`));
-    console.log(`version ${version}`);
+    process.exitCode = bad.length || !same ? 1 : 0;
+  } else {
+    const { sw, now, upToDate } = state(how === '--staged' ? (f) => execFileSync('git', ['show', `:${f}`], { cwd: ROOT, maxBuffer: 1e8 }) : undefined);
+    if (upToDate) console.log(`version ${BLOCK.exec(sw)[1]} is up to date`);
+    else if (how === '--check') { console.error('sw.js is behind: run "npm run stamp"'); process.exit(1); } else {
+      const d = new Date(), two = (n) => String(n).padStart(2, '0');
+      const version = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}-${createHash('sha256').update(JSON.stringify(now)).digest('hex').slice(0, 8)}`;
+      writeFileSync(join(ROOT, 'sw.js'), sw.replace(BLOCK, () => `const VERSION = '${version}';\nconst FILES = {\n${Object.entries(now).map(([f, h]) => `  '${f}': '${h}',\n`).join('')}};`));
+      console.log(`version ${version}`);
+    }
   }
 }
