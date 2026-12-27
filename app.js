@@ -12,7 +12,9 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 let data = null, byKey = new Map(), checker = null;
 let docs = store.all();
 const today = () => L.todayIso();
-const people = () => docs['p/people'] ?? L.PEOPLE;
+const people = () => docs['p/people'] ?? L.PEOPLE; // what's usual; a week or a meal can have its own number
+const weekPeople = () => L.weekPeople(docs, view.monday);
+const upTo20 = (n) => Math.min(20, Math.max(1, n));
 const levelName = (l) => data.levels[l].n;
 const listed = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const low = (s) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -44,6 +46,7 @@ const I = {
   minus: svg('<path d="M5 12h14"/>'),
   check: svg('<path d="m5 12.500 4.500 4.500L19 7.500"/>'),
   search: svg('<circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/>'),
+  people: svg('<circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 19.5c.4-3.800 3-5.800 6.200-5.800s5.800 2 6.200 5.800M16 5.300a3.300 3.300 0 0 1 0 6.400M17.800 14.200c2 .7 3.200 2.500 3.400 5.300"/>'),
   out: svg('<path d="M7 3.500v6a2 2 0 0 0 4 0v-6M9 11.500v9M16.500 20.500v-7M16.500 13.500c-2 0-2.500-2-2.500-4.500s1-5.500 2.500-5.500z"/>'),
   swap: svg('<path d="M4 8.500h14M14.500 5l3.500 3.500-3.500 3.500M20 15.500H6M9.500 12 6 15.500 9.500 19"/>', 'swapmark'),
   link: svg('<path d="M14 5h5v5M19 5l-8 8M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/>'),
@@ -150,6 +153,7 @@ function weekBar() {
     <button class="round" data-act="shift" data-by="7" data-key="next" aria-label="Week after">${I.right}</button>
   </div>`;
 }
+const peoplePill = () => `<button class="strict" data-act="people-sheet" data-key="people-sheet" aria-label="Cooking for ${plural(weekPeople(), 'person', 'people')}, change">${I.people}<span>${plural(weekPeople(), 'person', 'people')}${weekPeople() !== people() ? ' this week' : ''}</span>${I.down}</button>`;
 const band = (inner) => `<header class="band"><div class="wrap"><div class="top"><span class="brand">${logo}Our Dinners</span><span class="sync ${store.status()}" id="sync">${syncText[store.status()]}</span>${nav()}</div>${inner}</div></header>`;
 
 function fitText(c, level) {
@@ -187,8 +191,8 @@ function mealRow(at) {
   if (r) {
     const c = checker(r, docs, level, d.i[0]);
     const extra = d.i.slice(1).map((x) => byKey.get(x.k)?.n).filter(Boolean);
-    const n = d.n ?? people();
-    const bits = [r.c && `${Math.round(r.c)} kcal`, d.i[0].w && level ? 'as written' : c.fit === 'no' ? '' : level && c.swaps ? plural(c.swaps, 'swap') : '', nightOff ? 'night off' : '', n !== people() && `for ${n}`];
+    const n = L.peopleFor(docs, at);
+    const bits = [r.c && `${Math.round(r.c)} kcal`, d.i[0].w && level ? 'as written' : c.fit === 'no' ? '' : level && c.swaps ? plural(c.swaps, 'swap') : '', nightOff ? 'night off' : '', n !== L.weekPeople(docs, L.mondayOf(date)) && `for ${n}`];
     what = `${tile(r)}<span class="what"><b>${esc(r.n)}</b><small>${[name, ...bits.filter(Boolean).map(esc)].join(' · ')}</small>${extra.length ? `<small class="with">with ${esc(extra.join(', '))}</small>` : ''}${c.fit === 'no' ? `<small class="warn">Doesn't fit ${esc(levelName(level))}</small>` : ''}</span>`;
   } else if (d?.s || mode === 'off') {
     const label = d?.s === 'out' ? 'Eating out' : d?.s === 'left' ? 'Leftovers' : 'Not cooking';
@@ -239,7 +243,7 @@ function weekScreen() {
       <button class="btn" data-act="calendar">${I.week}Plan further ahead</button>
       ${L.slotsOf(ahead).some((s) => docs[s]) ? '<button class="btn quiet" data-act="clear">Clear this week</button>' : ''}
     </div>`;
-  return `${band(`${weekBar()}<button class="strict" data-act="strict" data-key="strict"><span class="meter m${level}" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(data.plan)}: ${esc(levelSaid(view.monday))}${own ? ', just this week' : ''}</span>${I.down}</button>`)}
+  return `${band(`${weekBar()}<div class="pills"><button class="strict" data-act="strict" data-key="strict"><span class="meter m${level}" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(data.plan)}: ${esc(levelSaid(view.monday))}${own ? ', just this week' : ''}</span>${I.down}</button>${peoplePill()}</div>`)}
     <main class="wrap two"><section aria-label="Meals">${main}</section><aside class="wide-only card" aria-label="Shopping list">${planned.length ? shoppingBody() : '<h2>Shopping</h2><p class="soft-text">Pick some meals and the list writes itself.</p>'}</aside></main>`;
 }
 
@@ -310,7 +314,7 @@ const markButtons = (r) => {
 const sheetHead = (title, small = '') => `<div class="sheet-head"><div>${small ? `<small>${small}</small>` : ''}<h2 tabindex="-1">${esc(title)}</h2></div><button class="round soft" data-act="back" aria-label="Close">${I.close}</button></div>`;
 
 function mealSheet(at) {
-  const d = docs[at], r = mainOf(d), level = L.levelFor(docs, at), n = d?.n ?? people(), meal = mealName(at), breakfast = L.mealOf(at) === 'b';
+  const d = docs[at], r = mainOf(d), level = L.levelFor(docs, at), n = L.peopleFor(docs, at), meal = mealName(at), breakfast = L.mealOf(at) === 'b';
   if (!r) {
     const what = d?.s === 'out' ? 'Eating out' : d?.s === 'left' ? 'Leftovers' : L.nightMode(docs, at) === 'off' ? 'Not cooking' : `No ${meal} planned yet`;
     return `${sheetHead(what, dayMeal(at))}<div class="stackv">
@@ -330,7 +334,7 @@ function mealSheet(at) {
       <button class="btn" data-act="move" data-at="${at}">Move</button>
       <button class="btn quiet" data-act="remove" data-at="${at}">Remove</button>
     </div>
-    <div class="card flat">${stepper('Cooking for', n, 'night-people', `data-at="${at}"`)}
+    <div class="card flat">${stepper('Cooking for<small>just this meal</small>', n, 'night-people', `data-at="${at}"`)}
       ${needs || w ? `<label class="switch"><span>Cook it as written, no swaps</span><input type="checkbox" role="switch" id="aswritten" data-act="aswritten" data-at="${at}" ${w ? 'checked' : ''}><i></i></label>` : ''}</div>
     ${recipeBody(r, level, n, d.i[0], { at, i: 0 })}
     ${extras.map(([x, i]) => `<section class="extra"><div class="sheet-head"><h3>${esc(x.n)}</h3><button class="round soft" data-act="drop-extra" data-at="${at}" data-i="${i}" aria-label="Remove ${esc(x.n)}">${I.close}</button></div>${recipeBody(x, level, n, d.i[i], { at, i })}</section>`).join('')}
@@ -342,7 +346,7 @@ function mealSheet(at) {
 let every = false; // the choice counts for every recipe, not just this one
 function ingredientSheet({ k, x: xi, at, i }) {
   const r = byKey.get(k), x = r.i[Number(xi)], d = at ? docs[at] : null, dish = d?.i?.[Number(i)];
-  const level = at ? L.levelFor(docs, at) : findLevel(), n = d?.n ?? people();
+  const level = at ? L.levelFor(docs, at) : findLevel(), n = at ? L.peopleFor(docs, at) : lookedAt(k);
   const id = L.slug(x.s), always = docs[`a/${id}`]?.n, all = every || !dish;
   const mine = all ? always : dish.a?.[id] ?? (dish.w ? undefined : always);
   const line = checker(r, docs, level, dish).lines[Number(xi)];
@@ -423,12 +427,16 @@ function finder() {
 const recipesScreen = () => `${band('<h1>Recipes</h1>')}<main class="wrap one">${finder()}</main>`;
 const chooseSheet = () => `${sheetHead(find.for.side ? 'Add something to it' : `Choose a ${mealName(find.for.at)}`, dayMeal(find.for.at))}${finder()}`;
 
+// Looking at a recipe for another number of people. It goes along when the recipe is planned.
+let look = null;
+const lookedAt = (k) => (look?.k === k ? look.n : find.for ? L.peopleFor(docs, find.for.at) : people());
 function recipeSheet(k) {
   const r = byKey.get(k), level = findLevel();
   return `${sheetHead(r.n, r.l ? 'Lunch or dinner' : r.t === 'Main' ? 'Dinner' : esc(r.t))}
     <div class="btnrow">${find.for ? `<button class="btn main" data-act="use" data-k="${k}" data-at="${find.for.at}">Use for ${dayOf(find.for.at)}'s ${mealName(find.for.at)}</button>` : `<button class="btn main" data-act="addto" data-k="${k}">Add to a day</button>`}${markButtons(r)}</div>
     ${topButtons(r)}
-    ${recipeBody(r, level, people())}`;
+    ${find.for?.side ? '' : `<div class="card flat">${stepper('Amounts for', lookedAt(k), 'look-people', `data-k="${k}"`)}</div>`}
+    ${recipeBody(r, level, lookedAt(k))}`;
 }
 let addMeal = 'd';
 function addToSheet(k) {
@@ -444,22 +452,30 @@ function shopping() {
   const use = left.length ? left : dates;
   const own = Object.entries(docs).filter(([k]) => k.startsWith(`x/${view.monday}/`)).map(([k, v]) => ({ id: `x-${k.split('/')[2]}`, key: k, name: v, amount: '', days: [] })).sort((a, b) => a.key.localeCompare(b.key));
   const aisles = L.shoppingList({ data, docs, checker, dates: use });
-  return { aisles, own, skipped: left.length && left.length < 7 && plannedIn(dates.filter((d) => d < today())).length > 0 };
+  return { aisles, own, forWho: peopleSaid(use), skipped: left.length && left.length < 7 && plannedIn(dates.filter((d) => d < today())).length > 0 };
 }
-const ticked = (id) => docs[`s/${view.monday}/${id}`] === 1;
+// "2 people, Friday's dinner for 6"
+function peopleSaid(dates) {
+  const own = ownPeople(dates);
+  return [plural(weekPeople(), 'person', 'people'), ...(own.length > 2 ? [`${own.length} meals with their own number`] : own.map((s) => `${mealOn(s)} for ${docs[s].n}`))].join(', ');
+}
+// Ticking keeps how much was needed, so a line comes back when more people ask for more.
+const had = (it) => docs[`s/${view.monday}/${it.id}`];
+const ticked = (it) => L.enough(it.need, had(it));
 function itemRow(it) {
   const days = it.days.map((d) => L.DAYS[L.weekday(d)].slice(0, 3)).join(', ');
-  return `<li class="${ticked(it.id) ? 'got' : ''}"><button data-act="tick" data-id="${it.id}" data-key="t-${it.id}" role="checkbox" aria-checked="${ticked(it.id)}"><span class="box">${I.check}</span><span class="what"><b>${esc(it.name)}</b>${days ? `<small>${days}</small>` : ''}</span><span class="amt">${esc(it.amount)}</span></button>${it.key ? `<button class="round soft" data-act="unown" data-k="${it.key}" aria-label="Remove ${esc(it.name)}">${I.close}</button>` : ''}</li>`;
+  const got = ticked(it), more = !got && had(it) ? L.needText(had(it)) : '';
+  return `<li class="${got ? 'got' : ''}"><button data-act="tick" data-id="${it.id}" data-key="t-${it.id}" role="checkbox" aria-checked="${got}"><span class="box">${I.check}</span><span class="what"><b>${esc(it.name)}</b>${days ? `<small>${days}</small>` : ''}${had(it) && !got ? `<small class="warn">Need more now${more ? `, you have ${esc(more)}` : ''}</small>` : ''}</span><span class="amt">${esc(it.amount)}</span></button>${it.key ? `<button class="round soft" data-act="unown" data-k="${it.key}" aria-label="Remove ${esc(it.name)}">${I.close}</button>` : ''}</li>`;
 }
 function shoppingBody() {
-  const { aisles, own, skipped } = shopping();
+  const { aisles, own, forWho, skipped } = shopping();
   const list = aisles.filter((a) => a.name !== 'Cupboard basics'), basics = aisles.find((a) => a.name === 'Cupboard basics');
-  const all = [...own, ...list.flatMap((a) => a.items)], done = all.filter((i) => ticked(i.id)).length;
-  const sort = (xs) => [...xs].sort((a, b) => ticked(a.id) - ticked(b.id));
+  const all = [...own, ...list.flatMap((a) => a.items)], done = all.filter(ticked).length;
+  const sort = (xs) => [...xs].sort((a, b) => ticked(a) - ticked(b));
   return `<div class="shop-head"><h2>Shopping</h2><span class="soft-text">${done} of ${all.length} done</span>
       <button class="btn small" data-act="copy">${navigator.share ? 'Send' : 'Copy'} list</button></div>
     <div class="bar"><i class="w${all.length ? Math.round((done / all.length) * 20) : 0}"></i></div>
-    ${skipped ? '<p class="soft-text">Days that have passed are left out.</p>' : ''}
+    ${aisles.length ? `<p class="soft-text">For ${esc(forWho)}.${skipped ? ' Days that have passed are left out.' : ''}</p>` : ''}
     <form class="own" data-submit="own"><input id="own" type="text" maxlength="80" placeholder="Add something else, like milk" aria-label="Add something else" autocomplete="off"><button class="round" aria-label="Add">${I.plus}</button></form>
     ${own.length ? `<section class="aisle"><h3>Ours</h3><ul>${sort(own).map(itemRow).join('')}</ul></section>` : ''}
     ${list.map((a) => `<section class="aisle"><h3>${esc(a.name)}</h3><ul>${sort(a.items).map(itemRow).join('')}</ul></section>`).join('')}
@@ -469,12 +485,12 @@ let basicsOpen = false;
 document.addEventListener('toggle', (e) => { if (e.target.id === 'basics') basicsOpen = e.target.open; }, true);
 function shoppingScreen() {
   const any = plannedIn(L.weekOf(view.monday)).length || shopping().own.length;
-  return `${band(weekBar())}<main class="wrap one">${any ? shoppingBody() : `<div class="nothing"><b>Nothing planned for this week yet.</b><p class="soft-text">Fill the week and the list writes itself.</p><button class="btn main" data-act="tab" data-tab="week">${I.week}Go to the week</button></div>`}</main>`;
+  return `${band(`${weekBar()}<div class="pills">${peoplePill()}</div>`)}<main class="wrap one">${any ? shoppingBody() : `<div class="nothing"><b>Nothing planned for this week yet.</b><p class="soft-text">Fill the week and the list writes itself.</p><button class="btn main" data-act="tab" data-tab="week">${I.week}Go to the week</button></div>`}</main>`;
 }
 function listText() {
-  const { aisles, own } = shopping();
-  const line = (i) => `${ticked(i.id) ? '✓' : '-'} ${i.name}${i.amount ? `, ${i.amount}` : ''}`;
-  return [`Shopping for ${L.weekLabel(view.monday)}`, ...(own.length ? ['', 'Ours', ...own.map(line)] : []), ...aisles.flatMap((a) => ['', a.name === 'Cupboard basics' ? 'Check at home' : a.name, ...a.items.map(line)])].join('\n');
+  const { aisles, own, forWho } = shopping();
+  const line = (i) => `${ticked(i) ? '✓' : '-'} ${i.name}${i.amount ? `, ${i.amount}` : ''}`;
+  return [`Shopping for ${L.weekLabel(view.monday)}${aisles.length ? `, for ${forWho}` : ''}`, ...(own.length ? ['', 'Ours', ...own.map(line)] : []), ...aisles.flatMap((a) => ['', a.name === 'Cupboard basics' ? 'Check at home' : a.name, ...a.items.map(line)])].join('\n');
 }
 
 // ---------------------------------------------------------------- Exodus rules
@@ -518,6 +534,18 @@ function strictSheet() {
     ${levelCards(level, scope === 'week' ? 'weeklevel' : 'level')}
     <button class="btn main wide" data-act="back">Done</button>
     <button class="btn quiet wide" data-act="to-rules">Nights off and your own rules</button>`;
+}
+// Meals that week with a number of their own, like the evening the family comes over
+const ownPeople = (dates) => plannedIn(dates).filter((s) => L.peopleFor(docs, s) !== weekPeople());
+const mealOn = (s) => `${dayOf(s)}'s ${mealName(s)}`;
+function peopleSheet() {
+  const week = scope === 'week', own = ownPeople(L.weekOf(view.monday)), label = L.weekLabel(view.monday);
+  return `${sheetHead('How many people?')}
+    <div class="seg full" role="radiogroup" aria-label="For when">${[['week', `Only ${label}`], ['all', 'Every week']].map(([v, n]) => `<button role="radio" aria-checked="${scope === v}" data-act="scope" data-v="${v}" data-key="scope-${v}">${n}</button>`).join('')}</div>
+    <div class="card flat">${week ? stepper('Cooking for', weekPeople(), 'week-people') : stepper('We usually cook for', people(), 'people', 'data-all="1"')}</div>
+    <p class="soft-text">The amounts in the recipes and the shopping list change with it. Guests for one meal? Tap that meal in the week and change it there.</p>
+    ${own.length ? `<section class="ownpeople"><h3>With their own number</h3><ul class="plainlist">${own.map((s) => `<li class="split"><span>${mealOn(s)}, for <b>${docs[s].n}</b></span><button class="btn small" data-act="same-people" data-at="${s}" data-key="same-${s}">Same as the rest</button></li>`).join('')}</ul></section>` : ''}
+    <div class="stackv">${view.tab !== 'shopping' && plannedIn(L.weekOf(view.monday)).length ? `<button class="btn main wide" data-act="to-shopping">${I.bag}Shopping list</button><button class="btn wide" data-act="back">Done</button>` : '<button class="btn main wide" data-act="back">Done</button>'}</div>`;
 }
 function welcomeSheet() {
   return `<div class="sheet-head"><div><h2 tabindex="-1">Are you doing ${esc(data.plan)}?</h2></div></div>
@@ -568,7 +596,9 @@ function pickFor(slots, not = []) {
 function use(k, at) {
   const r = byKey.get(k), d = docs[at], whole = ['Main', 'Breakfast', ...(L.mealOf(at) === 'b' ? ['Smoothie'] : [])].includes(r.t);
   if (d?.i?.length && (find.for?.side || !whole)) return setMeal(at, { ...d, i: [...d.i, { k }].slice(0, 6) });
-  return setMeal(at, { ...(d?.n ? { n: d.n } : {}), i: [{ k }, ...(d?.i?.slice(1) || [])] });
+  const n = look?.k === k ? look.n : d?.n;
+  look = null;
+  return setMeal(at, { ...(n && n !== L.weekPeople(docs, L.mondayOf(L.dateOf(at))) ? { n } : {}), i: [{ k }, ...(d?.i?.slice(1) || [])] });
 }
 const clearSlots = (slots) => store.save(Object.fromEntries(slots.filter((s) => docs[s]).map((s) => [s, null])));
 // Everything saved from `from` on, up to `to` if there is one
@@ -661,10 +691,12 @@ const acts = {
   extra(e) { find.for = { at: e.at, side: true }; Object.assign(find, { type: L.mealOf(e.at) === 'b' ? 'Smoothie' : 'Side', q: '', protein: '', fav: false, more: 60 }); open(chooseSheet, 'big'); },
   'drop-extra'(e) { const d = docs[e.at]; toast('Removed', setMeal(e.at, { ...d, i: d.i.filter((_, i) => i !== Number(e.i)) })); },
   found(e) {
+    look = null;
     if (!find.for) return open(() => recipeSheet(e.k));
     acts.use({ k: e.k, at: find.for.at });
   },
-  recipe: (e) => open(() => recipeSheet(e.k)),
+  recipe: (e) => { look = null; open(() => recipeSheet(e.k)); },
+  'look-people': (e) => { look = { k: e.k, n: upTo20(lookedAt(e.k) + Number(e.by)) }; drawSheet(); },
   addto(e) { const t = byKey.get(e.k).t; addMeal = t === 'Breakfast' || t === 'Smoothie' ? 'b' : 'd'; open(() => addToSheet(e.k)); },
   use(e) { const before = use(e.k, e.at); closeAll(); setTimeout(() => toast(`${byKey.get(e.k).n}: ${dayMeal(e.at)}`, before), 60); },
   move: (e) => open(() => moveSheet(e.at)),
@@ -675,8 +707,12 @@ const acts = {
   remove(e) { const before = setMeal(e.at, null); closeAll(); setTimeout(() => toast(`${dayOf(e.at)}'s ${mealName(e.at)} is open again`, before), 60); },
   status(e) { const before = setMeal(e.at, { s: e.s }); closeAll(); setTimeout(() => toast(`${dayOf(e.at)}, ${mealName(e.at)}: ${e.s === 'out' ? 'eating out' : 'leftovers'}`, before), 60); },
   aswritten(e, el) { const d = docs[e.at]; setMeal(e.at, { ...d, i: d.i.map(({ w: _, ...x }) => (el.checked ? { ...x, w: 1 } : x)) }); },
-  'night-people'(e) { const d = docs[e.at], n = Math.min(20, Math.max(1, (d.n ?? people()) + Number(e.by))); const v = { ...d, n }; if (n === people()) delete v.n; setMeal(e.at, v); },
-  people: (e) => store.save({ 'p/people': Math.min(20, Math.max(1, people() + Number(e.by))) }),
+  'people-sheet': () => { scope = 'week'; open(peopleSheet); },
+  'night-people'(e) { const n = upTo20(L.peopleFor(docs, e.at) + Number(e.by)), v = { ...docs[e.at], n }; if (n === L.weekPeople(docs, L.mondayOf(L.dateOf(e.at)))) delete v.n; setMeal(e.at, v); },
+  'week-people'(e) { const n = upTo20(weekPeople() + Number(e.by)); store.save({ [`h/${view.monday}`]: n === people() ? null : n }); },
+  people: (e) => store.save({ 'p/people': upTo20(people() + Number(e.by)), ...(e.all ? { [`h/${view.monday}`]: null } : {}) }),
+  'same-people'(e) { const { n: _, ...v } = docs[e.at]; setMeal(e.at, v); },
+  'to-shopping'() { addEventListener('popstate', () => go({ tab: 'shopping' }), { once: true }); closeAll(); },
   fav: (e) => store.save({ [`m/${e.k}`]: docs[`m/${e.k}`] === 1 ? null : 1 }),
   ingredient(e) { every = false; const at = { ...e }; open(() => ingredientSheet(at)); },
   every: (e) => { every = !!e.v; drawSheet(); },
@@ -687,7 +723,10 @@ const acts = {
   'f-fav': () => { find.fav = !find.fav; redraw(); },
   'f-fits': () => { find.fits = !find.fits; redraw(); },
   more: () => { find.more += 100; redraw(); },
-  tick: (e) => store.save({ [`s/${view.monday}/${e.id}`]: ticked(e.id) ? null : 1 }),
+  tick(e) {
+    const { aisles, own } = shopping(), it = [...own, ...aisles.flatMap((a) => a.items)].find((i) => i.id === e.id);
+    if (it) store.save({ [`s/${view.monday}/${it.id}`]: ticked(it) ? null : Object.keys(it.need || {}).length ? it.need : 1 });
+  },
   unown: (e) => toast('Removed', store.save({ [e.k]: null, [`s/${view.monday}/x-${e.k.split('/')[2]}`]: null })),
   async copy() {
     const text = listText();

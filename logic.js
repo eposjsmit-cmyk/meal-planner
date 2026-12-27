@@ -36,14 +36,17 @@ export const autoMeals = (docs) => docs['p/auto'] || 'd';
 // ---------------------------------------------------------------- how strict
 // `docs` holds everything the household saved:
 //   p/level 0-3 · p/people · p/auto meals to suggest, like 'bd' · p/night/{0-6} 'free' or 'off' (dinners) · p/rule/{group} an own choice
+//   h/{monday} how many people just for that week
 //   w/{monday} {l: level just for that week, m: {b: level just for its breakfasts}}
-//   b/{date}, l/{date}, d/{date} {i:[dish], n: people, s:'out'|'left', z: 1 suggested, not chosen}
+//   b/{date}, l/{date}, d/{date} {i:[dish], n: people just for this meal, s:'out'|'left', z: 1 suggested, not chosen}
 //   a dish is {k: recipe, w: 1 as written, a: {ingredient: what we use instead}}
 //   a/{ingredient} {s: name, n: what we always use instead}
 //   n/{recipe} the household's own cooking steps
-//   m/{recipe} 1 favourite, -1 hidden · s/{monday}/{item} 1 ticked · x/{monday}/{id} own item
+//   m/{recipe} 1 favourite, -1 hidden · s/{monday}/{item} ticked: 1, or how much was needed then · x/{monday}/{id} own item
 // "What we use instead" is a name, '' to leave it out, or '=' to keep what the recipe says.
 export const PEOPLE = 2;
+export const weekPeople = (docs, monday) => docs[`h/${monday}`] ?? docs['p/people'] ?? PEOPLE;
+export const peopleFor = (docs, at) => docs[at]?.n ?? weekPeople(docs, mondayOf(dateOf(at)));
 export const levelNow = (docs) => docs['p/level'] ?? 2;
 export const weekLevel = (docs, monday, meal) => docs[`w/${monday}`]?.m?.[meal] ?? docs[`w/${monday}`]?.l ?? levelNow(docs);
 export const nightMode = (docs, at) => (mealOf(at) === 'd' ? docs[`p/night/${weekday(dateOf(at))}`] ?? '' : '');
@@ -278,6 +281,15 @@ export const AISLES = ['Fruit & veg', 'Meat & fish', 'Dairy & eggs', 'Bread, ric
 
 const JUICE = { tbsp: 1 / 3, tsp: 1 / 9, ml: 1 / 45 }; // of one lemon or lime
 
+// What a line needs, per unit ('g', 'tbsp', '' for whole ones, 'fruit' for lemons, 'g|cooked'), as it's bought.
+const toBuy = (u, n) => { const [unit] = u.split('|'); return unit === 'fruit' ? Math.ceil(n - 0.05) : unit ? Math.round(n * 1000) / 1000 : Math.ceil(n * 2 - 0.05) / 2; };
+export const needText = (need) => Object.entries(need).map(([u, n]) => {
+  const [unit, cooked] = u.split('|');
+  return (unit === 'fruit' ? String(n) : amount(n, unit)) + (cooked ? ' cooked' : '');
+}).join(' + ');
+// Is what was ticked off still enough? More people or more meals can ask for more. `had` is 1 when no amount was kept.
+export const enough = (need, had) => had === 1 || (!!had && Object.entries(need || {}).every(([u, n]) => n <= (had[u] || 0) * 1.01));
+
 // Everything to buy for these dates, added together and sorted by aisle.
 export function shoppingList({ data, docs, checker, dates }) {
   const byKey = new Map(data.recipes.map((r) => [r.k, r]));
@@ -297,7 +309,7 @@ export function shoppingList({ data, docs, checker, dates }) {
   for (const at of slotsOf(dates)) {
     const d = docs[at], date = dateOf(at);
     if (!d?.i) continue;
-    const people = d.n ?? docs['p/people'] ?? PEOPLE;
+    const people = peopleFor(docs, at);
     for (const it of d.i) {
       const r = byKey.get(it.k);
       if (!r) continue;
@@ -319,12 +331,8 @@ export function shoppingList({ data, docs, checker, dates }) {
   }
   const out = AISLES.map((name) => ({ name, items: [] }));
   for (const it of items.values()) {
-    const text = [...it.sums].map(([u, n]) => {
-      const [unit, cooked] = u.split('|');
-      if (unit === 'fruit') return String(Math.ceil(n - 0.05));
-      return amount(unit ? n : Math.ceil(n * 2 - 0.05) / 2, unit) + (cooked ? ' cooked' : '');
-    }).join(' + ');
-    (out.find((a) => a.name === it.aisle) || out[6]).items.push({ id: it.id, name: it.name, amount: text, days: [...it.days].sort() });
+    const need = Object.fromEntries([...it.sums].map(([u, n]) => [u, toBuy(u, n)]));
+    (out.find((a) => a.name === it.aisle) || out[6]).items.push({ id: it.id, name: it.name, need, amount: needText(need), days: [...it.days].sort() });
   }
   for (const a of out) a.items.sort((p, q) => p.name.localeCompare(q.name));
   return out.filter((a) => a.items.length);

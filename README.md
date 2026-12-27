@@ -7,7 +7,8 @@ A shared weekly meal planner for the household, behind a password. Works on phon
 - **How strict:** Off, Light, Medium or Strict, for every week, just one, or just its breakfasts. Nights off, and own rules per food.
 - **Ingredients:** tap any ingredient for alternatives that fit, for one meal or for every meal.
 - **Cooking:** short steps for every breakfast, lunch, dinner and smoothie, also without internet, with a button to the full recipe on its own website and room for our own notes.
-- **Shopping:** the week's list by aisle, scaled to the number of people, with stand-ins already applied.
+- **People:** how many to cook for, for every week, one week or one meal. Recipes and the shopping list follow.
+- **Shopping:** the week's list by aisle, for that many people, with stand-ins already applied. Something ticked off comes back when more is needed.
 
 ## How it's built
 

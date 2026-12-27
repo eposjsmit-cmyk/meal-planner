@@ -2,14 +2,14 @@
 // A new version is fetched in the background, all of it or nothing: every file must match its
 // fingerprint below, so old and new files never mix. update.js then says when to switch.
 // The next lines are written by dev/stamp.mjs. A version only reaches phones once they change.
-const VERSION = '2026-12-27-1340-b3560abb';
+const VERSION = '2026-12-27-1444-4eba407b';
 const FILES = {
   './': 'sha256-kxi4wURBUF8vPOfB8qej+FdoYBXCsoCHDIm5UkF0z1M=',
-  'styles.css': 'sha256-0HmCiU9YM7khTnOlHnQz6mlHa5LNOtE85FGrbV9baco=',
-  'app.js': 'sha256-1D5F5cbriJE/pjpYW2W4zmGLcRHfdQjTbxoAwKrCNHQ=',
+  'styles.css': 'sha256-fQKfy6vFaWCLWXnjpiHjylppFrGN5lvitIBxMA3rgew=',
+  'app.js': 'sha256-HQ5RCchgbSoxsFeBi2UzSXy539T+nNHjzGaRt40JDlE=',
   'update.js': 'sha256-NJeVSsQ2u7pL/vPYmjjOU/96k0TFhu6y547MQ+Lk+YI=',
   'store.js': 'sha256-ReSDhTKYBw4omzVPxDz5KYYJhbz+7NxaMyQa3XjEL98=',
-  'logic.js': 'sha256-9Ngx7cNVtuaQF/FMXHEluyoUhAg2YPj0ihoOHqNdPoY=',
+  'logic.js': 'sha256-8GvzJaAJEIm+Zq/0kwj/gLnsdEQDFrS9KLsUsk+J3Cw=',
   'config.js': 'sha256-/lIhZ/SFNYiTnWi6trLugsBpbohDqSJU9Vbed7Pjx8o=',
   'recipes.bin': 'sha256-abkLVNqNQ2kjiOjaIpz5QtsECCIQsFHYh3sHPwhkWKU=',
   'icons/icon.svg': 'sha256-iemEzvBAka9I0Gnh4U/p6PDU5IE3Mwh3yO29WNPEkmA=',

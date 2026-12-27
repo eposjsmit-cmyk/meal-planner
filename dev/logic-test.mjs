@@ -100,6 +100,23 @@ if (!existsSync(file)) {
   const base = { 'p/level': 0, 'd/2027-01-04': night, 'd/2027-01-05': night };
   eq(find(list(base), 'Chicken breast').amount, L.amount(x.a * 4, 'g'), 'two people, two nights');
   eq(find(list({ ...base, 'p/people': 3, 'd/2027-01-05': { ...night, n: 1 } }), 'Chicken breast').amount, L.amount(x.a * 4, 'g'), 'three people, then one');
+  // How many people: a meal goes before its week, and a week before what's usual
+  const who = { ...base, 'p/people': 3, 'h/2027-01-04': 4, 'd/2027-01-05': { ...night, n: 6 }, 'd/2027-01-12': night };
+  eq(['d/2027-01-04', 'd/2027-01-05', 'b/2027-01-10', 'd/2027-01-12'].map((s) => L.peopleFor(who, s)), [4, 6, 4, 3], 'meal, then week, then usual');
+  eq([L.peopleFor({}, 'd/2027-01-04'), L.weekPeople(who, '2027-01-04'), L.weekPeople(who, '2027-01-11')], [2, 4, 3], 'two when nothing is set');
+  eq(find(list(who), 'Chicken breast').amount, L.amount(x.a * 10, 'g'), 'four people, then six');
+  // A whole week of everything: three times the people is three times the shopping, and nothing else changes
+  for (const level of [0, 2]) {
+    const wk1 = L.weekOf('2027-03-01'), full = L.suggest({ data, docs: { 'p/level': level }, checker, slots: L.slotsOf(wk1), level, weeks: { '2027-03-01': 'bld' }, rand });
+    const forN = (n) => list({ 'p/level': level, ...full, 'h/2027-03-01': n }, wk1).flatMap((a) => a.items), two = forN(2), six = forN(6), alone = forN(1);
+    eq(six.map((i) => i.id), two.map((i) => i.id), 'the same things to buy');
+    const whole = (u) => u === 'fruit' || !u.split('|')[0]; // rounded up to whole or half ones
+    ok(two.length > 30 && two.every((i, at) => Object.entries(i.need).every(([u, n]) => { const m = six[at].need[u]; return whole(u) ? m <= n * 3 && m >= n : Math.abs(m - n * 3) < 0.02; })), 'three times as much');
+    ok(two.every((i) => L.enough(i.need, i.need) && L.enough(i.need, 1) && !L.enough(i.need, undefined)), 'ticked off is enough');
+    ok(two.every((i, at) => Object.entries(six[at].need).every(([u, m]) => m <= i.need[u] * 1.01) === L.enough(six[at].need, i.need)) && two.filter((i, at) => !L.enough(six[at].need, i.need)).length > 20, 'not enough any more for six');
+    ok(alone.every((i, at) => L.enough(i.need, two[at].need)), 'still enough for one');
+    ok(two.every((i) => L.needText(i.need) === i.amount && !/NaN|undefined/.test(i.amount)), 'amounts read well');
+  }
   const egg = of('b').find((m) => m.s === 1 && m.i.some((i) => i.s === 'Eggs' && i.a === 2));
   const all3 = { 'p/level': 0, 'b/2027-01-04': { i: [{ k: egg.k }] }, 'l/2027-01-04': night, 'd/2027-01-04': night };
   eq([find(list(all3), 'Eggs').amount, find(list(all3), 'Chicken breast').amount], ['4', L.amount(x.a * 4, 'g')], 'breakfast, lunch and dinner are all on the list');
